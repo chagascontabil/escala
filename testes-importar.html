@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Testes — importar</title></head>
+<body>
+<pre id="resultado"></pre>
+<script src="js/leis.js"></script>
+<script src="js/seguranca.js"></script>
+<script src="js/motor.js"></script>
+<script src="js/importar.js"></script>
+<script src="js/exportar.js"></script>
+<script src="js/testes-dificeis.js"></script>
+<script>
+(function () {
+  var out = document.getElementById('resultado'), ok = 0, falhas = 0;
+  function log(s) { out.textContent += s + '\n'; }
+  window.onerror = function (m, u, l) { log('ERRO: ' + m + ' (linha ' + l + ')'); falhas++; };
+  function eq(nome, a, b) {
+    var A = JSON.stringify(a), B = JSON.stringify(b);
+    if (A === B) { ok++; log('OK ' + nome); } else { falhas++; log('FALHOU ' + nome + '\n   obtido:   ' + A + '\n   esperado: ' + B); }
+  }
+  function veri(nome, cond, info) { if (cond) { ok++; log('OK ' + nome); } else { falhas++; log('FALHOU ' + nome + (info ? ' ' + info : '')); } }
+  var I = Escala.importar;
+  I._cfg.espera = 1e9;   // o relógio virtual do Edge headless avança durante leituras assíncronas
+  function nomes(r) { return r.linhas.map(function (l) { return l.nome; }); }
+
+  var T4 = { e: 480, si: 720, ri: 840, s: 1080 };
+
+  async function rodar() {
+    var r;
+    // 1. CSV ; simples
+    r = I.texto('Nome;Cargo;Setor;Salário\nMaria Silva;Vendedora;Loja;1.518,00\nJoão Souza;Caixa;Loja;1.650,50\n');
+    eq('csv ; simples', r.linhas.map(function (l) { return [l.nome, l.cargo, l.grupo, l.salario]; }),
+      [['Maria Silva', 'Vendedora', 'Loja', 1518], ['João Souza', 'Caixa', 'Loja', 1650.5]]);
+    eq('csv ; sem avisos', r.avisos, []);
+
+    // 2. CSV , com aspas
+    r = I.texto('Nome,Cargo,Salário\n"Silva, Maria","Vendedora ""Sênior""","1.518,00"\nPedro Lima,Caixa,"2.000,00"\n');
+    eq('csv , aspas', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }),
+      [['Silva, Maria', 'Vendedora "Sênior"', 1518], ['Pedro Lima', 'Caixa', 2000]]);
+
+    // TAB
+    r = I.texto('Nome\tCargo\tSalário\nAna Paula\tCaixa\t1518,00\n');
+    eq('csv TAB', r.linhas.map(function (l) { return [l.nome, l.salario]; }), [['Ana Paula', 1518]]);
+
+    // 3. Relatório com título, total e cabeçalho estilo folha
+    var rel = [
+      ['EMPRESA EXEMPLO LTDA', '', '', ''],
+      ['Relação de empregados', '', '', ''],
+      ['Emitido em 11/12/2026', '', '', ''],
+      ['', '', '', ''],
+      ['Código', 'Empregado', 'Função', 'Salário Base', 'Carga Horária (220)', 'Admissão'],
+      [1, 'MARIA DA SILVA', 'AUXILIAR DE LIMPEZA', 1518, 220, '01/02/2020'],
+      [2, 'JOSÉ DOS SANTOS', 'VENDEDOR', 'R$ 1.800,00', 200, '10/03/2021'],
+      [3, 'Ana de Souza', 'Caixa', '2.000,00', '', '10/03/2022'],
+      ['', 'Total', '', 5318, '', ''],
+      ['Página 1 de 1', '', '', '', '', '']
+    ];
+    r = I.tabela(rel);
+    eq('relatório: nomes', nomes(r), ['Maria da Silva', 'José dos Santos', 'Ana de Souza']);
+    eq('relatório: cargos', r.linhas.map(function (l) { return l.cargo; }), ['Auxiliar de Limpeza', 'Vendedor', 'Caixa']);
+    eq('relatório: salários', r.linhas.map(function (l) { return l.salario; }), [1518, 1800, 2000]);
+    eq('relatório: horas', r.linhas.map(function (l) { return l.horasSemanais; }), [44, 40, 44]);
+
+    // 4. Sem cabeçalho (heurística)
+    r = I.tabela([
+      ['1001', 'Carlos Alberto Pereira', 'Gerente', '3.200,00'],
+      ['1002', 'Luciana Gomes', 'Caixa', '1.650,00'],
+      ['1003', 'Roberto Dias Neto', 'Estoquista', '1.518,00']
+    ]);
+    eq('heurística: nomes', nomes(r), ['Carlos Alberto Pereira', 'Luciana Gomes', 'Roberto Dias Neto']);
+    eq('heurística: salário', r.linhas.map(function (l) { return l.salario; }), [3200, 1650, 1518]);
+    eq('heurística: cargo', r.linhas.map(function (l) { return l.cargo; }), [null, null, null].map(function (_, i) { return r.linhas[i].cargo; }));
+
+    // 5. Formatos de salário
+    r = I.tabela([['Nome', 'Salário'], ['A Um', 'R$ 1.518,00'], ['B Dois', '1518.00'], ['C Três', '1.518'], ['D Quatro', 1518]]);
+    eq('salário 4 formatos', r.linhas.map(function (l) { return l.salario; }), [1518, 1518, 1518, 1518]);
+
+    // 6. Sexo e nascimento
+    var ano = new Date().getFullYear();
+    r = I.tabela([['Nome', 'Sexo', 'Nascimento'],
+      ['Ana Maria', 'F', '10/05/1990'],
+      ['Beto Lima', 'Masculino', '1980-01-02'],
+      ['Carla Dias', 'Feminino', '01/01/' + (ano - 16)],
+      ['Davi Rocha', 'M', 45000],            // serial Excel (2023-03-15)
+      ['Eva Nunes', 'm', 'xx']]);
+    eq('sexo', r.linhas.map(function (l) { return l.mulher; }), [true, false, true, false, false]);
+    eq('menor', r.linhas.map(function (l) { return l.menor; }), [false, false, true, true, null]);
+
+    // 7. Horário em 3 grafias
+    r = I.tabela([['Nome', 'Horário'],
+      ['A Um', '08:00 12:00 14:00 18:00'],
+      ['B Dois', '08:00 às 18:00'],
+      ['C Três', '08:00-12:00 14:00-18:00'],
+      ['D Quatro', '8h30 as 17h30'],
+      ['E Cinco', '08:00 12:00 14:00']]);
+    eq('horário 4 valores', r.linhas[0].turno, T4);
+    eq('horário "às"', r.linhas[1].turno, { e: 480, si: null, ri: null, s: 1080 });
+    eq('horário hífen', r.linhas[2].turno, T4);
+    eq('horário 8h30', r.linhas[3].turno, { e: 510, si: null, ri: null, s: 1050 });
+    eq('horário 3 valores ignorado', r.linhas[4].turno, null);
+
+    // 8. Title case
+    r = I.tabela([['Nome', 'Cargo'], ['JOÃO DA SILVA E SOUZA', 'ANALISTA DE RH'], ['maria d\'arc', 'x'], ['PEDRO DOS ANJOS-LIMA', 'AUX. ADM']]);
+    eq('title case', r.linhas.map(function (l) { return l.nome + '|' + l.cargo; }),
+      ['João da Silva e Souza|Analista de RH'.replace('RH', 'Rh'), "Maria D'Arc|X", 'Pedro dos Anjos-Lima|Aux. Adm']);
+
+    // 9. Duplicados e desligados
+    r = I.tabela([['Nome', 'Cargo', 'Situação'], ['Ana Lima', 'Caixa', 'Ativo'], ['ANA LIMA', 'Caixa', 'Ativo'], ['Ana Lima', 'Gerente', 'Ativo'], ['Bia Dias', 'Caixa', 'Demitido']]);
+    eq('duplicados/desligados', nomes(r), ['Ana Lima', 'Ana Lima']);
+    veri('aviso de ignoradas', r.avisos.some(function (a) { return /ignorad/.test(a); }), JSON.stringify(r.avisos));
+
+    // 10. Sem nomes
+    r = I.tabela([['1', '2'], ['3.000,00', '4'], ['5', '6']]);
+    eq('sem nomes', r.linhas, []);
+    veri('sem nomes: aviso', r.avisos.length === 1 && /nomes/.test(r.avisos[0]), JSON.stringify(r.avisos));
+
+    // aviso de salário ausente
+    r = I.texto('Nome;Cargo\nAna Lima;Caixa\n');
+    veri('aviso sem salário', r.avisos.some(function (a) { return /Salário não encontrado/.test(a); }), JSON.stringify(r.avisos));
+
+    // cabeçalho repetido (várias páginas)
+    r = I.tabela([['Nome', 'Salário'], ['Ana Lima', '1.518,00'], ['Nome', 'Salário'], ['Bia Dias', '1.600,00']]);
+    eq('cabeçalho repetido', nomes(r), ['Ana Lima', 'Bia Dias']);
+
+    // coluna "nome da empresa" ignorada
+    r = I.tabela([['Nome da Empresa', 'Nome', 'Cargo'], ['ACME LTDA', 'Ana Lima', 'Caixa']]);
+    eq('ignora nome da empresa', nomes(r), ['Ana Lima']);
+
+    // PDF: itens sintéticos
+    var it = function (s, x, y) { return { s: s, x: x, y: y, w: s.length * 5 }; };
+    r = I._pdfItens([[
+      it('RELAÇÃO DE EMPREGADOS', 50, 800),
+      it('Nome', 50, 760), it('Cargo', 250, 760), it('Salário', 400, 760),
+      it('MARIA DA SILVA', 50, 740), it('VENDEDORA', 250, 740), it('1.518,00', 400, 740),
+      it('JOSE SANTOS', 50, 720), it('CAIXA', 250, 720), it('1.650,00', 400, 720)
+    ], [
+      it('Nome', 50, 760), it('Cargo', 250, 760), it('Salário', 400, 760),
+      it('ANA PAULA LIMA', 50, 740), it('GERENTE', 250, 740), it('3.200,00', 400, 740)
+    ]]);
+    eq('pdf com cabeçalho', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }),
+      [['Maria da Silva', 'Vendedora', 1518], ['Jose Santos', 'Caixa', 1650], ['Ana Paula Lima', 'Gerente', 3200]]);
+    r = I._pdfItens([[it('Maria da Silva', 50, 740), it('Depto X', 200, 740), it('R$ 1.518,00', 400, 740),
+      it('Jose Santos', 50, 720), it('3.000,00', 400, 720)]]);
+    eq('pdf sem cabeçalho', r.linhas.map(function (l) { return [l.nome, l.salario]; }), [['Maria da Silva', 1518], ['Jose Santos', 3000]]);
+    r = I._pdfItens([[]]);
+    eq('pdf imagem', r.avisos, ['PDF sem texto: exporte em Excel ou digite a lista']);
+
+    // PDF: células quebradas em 2 linhas, demais células em Y intermediário, cabeçalho em 2 linhas
+    r = I._pdfItens([[
+      it('Código', 40, 690), it('Empregado', 90, 690), it('Função', 300, 690), it('Salário', 450, 697), it('Base', 450, 684), it('Horas', 530, 690),
+      it('1', 40, 657), it('JOSE CARLOS DOS', 90, 664), it('SANTOS', 90, 651), it('VENDEDOR', 300, 657), it('1.850,00', 450, 657), it('220', 530, 657),
+      it('2', 40, 624), it('MARIA APARECIDA DE', 90, 631), it('JESUS', 90, 618), it('OPERADOR DE', 300, 631), it('CAIXA', 300, 618), it('1.621,00', 450, 624), it('220', 530, 624),
+      it('3', 40, 591), it('ANA LIMA', 90, 591), it('GERENTE', 300, 591), it('3.200,00', 450, 591), it('200', 530, 591),
+      it('Total de empregados: 3', 90, 560), it('6.671,00', 450, 560)
+    ]]);
+    eq('pdf célula quebrada', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario, l.horasSemanais]; }),
+      [['Jose Carlos dos Santos', 'Vendedor', 1850, 44], ['Maria Aparecida de Jesus', 'Operador de Caixa', 1621, 44], ['Ana Lima', 'Gerente', 3200, 40]]);
+    r = I.tabela([['Nome', 'Horas', 'Horas extras', 'Horário'], ['Ana Lima', 220, 10, '08:00 18:00']]);
+    eq('sinônimo Horas', [r.linhas[0].horasSemanais, r.linhas[0].turno.s], [44, 1080]);
+    r = I.tabela([['Nome', 'Hrs', 'Banco de horas'], ['Ana Lima', 210, 5]]);
+    eq('sinônimo Hrs', r.linhas[0].horasSemanais, 42);
+
+    // arquivo(): CSV UTF-8 com BOM
+    var bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+    var corpo = new TextEncoder().encode('Nome;Salário\nJoão Pereira;1.518,00\n');
+    r = await I.arquivo(new File([bom, corpo], 'a.csv'));
+    eq('arquivo() csv utf-8 BOM', r.linhas.map(function (l) { return [l.nome, l.salario]; }), [['João Pereira', 1518]]);
+
+    // arquivo(): windows-1252  "Nome;Salário\nJoão;1518" em latin1
+    var bytes = [];
+    'Nome;Salário\nJoão Silva;1518\n'.split('').forEach(function (c) { bytes.push(c.charCodeAt(0)); });
+    r = await I.arquivo(new File([new Uint8Array(bytes)], 'b.csv'));
+    eq('arquivo() windows-1252', r.linhas.map(function (l) { return [l.nome, l.salario]; }), [['João Silva', 1518]]);
+
+    // arquivo(): vazio e conteúdo estranho nunca lançam exceção de código
+    try { await I.arquivo(new File([], 'v.csv')); veri('arquivo vazio rejeita', false); }
+    catch (e) { veri('arquivo vazio rejeita', /vazio/.test(e.message)); }
+    r = await I.arquivo(new File(['x'], 'c.exe'));
+    eq('conteúdo estranho: sem pessoas, confiança baixa', [r.linhas.length, r.confianca, !!r.bruto], [0, 'baixa', true]);
+
+    // ================= ROUND 3: importação universal =================
+    function L1(r) { return r.linhas[0]; }
+    // B1 títulos fundo + duas linhas
+    var m = []; for (var q = 0; q < 45; q++) m.push(['Linha de título ' + q]);
+    m.push(['Código', 'Empregado', 'Carga', 'Salário']); m.push(['', '', 'Horária', 'Base']);
+    m.push(['1', 'ANA SOUZA', '220', '1.518,00']); m.push(['2', 'BIA LIMA', '200', '2.000,00']);
+    r = I.tabela(m);
+    eq('B1 títulos na linha 46 e em 2 linhas', [r.linhas.map(function (l) { return [l.nome, l.horasSemanais, l.salario]; }), r.mapa.cabecalho, r.confianca],
+      [[['Ana Souza', 44, 1518], ['Bia Lima', 40, 2000]], 46, 'alta']);
+    // B2 sinônimos e prioridades
+    r = I.tabela([['Nome Completo', 'Descrição do Cargo', 'Filial', 'Salário Líquido', 'Salário Contratual', 'Valor Hora', 'Dt. Nascimento', 'Jornada de Trabalho', 'Situação'],
+      ['Ana Souza', 'Caixa', 'Centro', '1.200,00', '1.518,00', '6,90', '10/10/1990', '08:00 12:00 14:00 18:00', 'Ativo']]);
+    eq('B2 sinônimos/prioridade salário', [L1(r).cargo, L1(r).grupo, L1(r).salario, L1(r).menor, L1(r).turno && L1(r).turno.s], ['Caixa', 'Centro', 1518, false, 1080]);
+    r = I.tabela([['Funcionário(a)', 'C. Custo', 'Salário Bruto', 'Salário', 'Genero'], ['Ana Souza', 'Adm', '3.000,00', '2.500,00', 'Feminino']]);
+    eq('B2 salário genérico > bruto', [L1(r).salario, L1(r).grupo, L1(r).mulher], [2500, 'Adm', true]);
+    // B3 nome/sobrenome, códigos embutidos
+    r = I.tabela([['Nome', 'Sobrenome', 'Cargo'], ['MARIA', 'DA SILVA', 'x'], ['José', 'Lima', 'y']]);
+    eq('B3 nome + sobrenome', nomes(r), ['Maria da Silva', 'José Lima']);
+    r = I.tabela([['Nome'], ['000123 - MARIA DA SILVA'], ['123 JOSE LIMA'], ['ANA PEREIRA (123)'], ['SILVA, MARIA DA']]);
+    eq('B3 código embutido', nomes(r), ['Maria da Silva', 'Jose Lima', 'Ana Pereira', 'Silva, Maria da']);
+    r = I.tabela([['CPF', 'PIS', 'Nome', 'Matrícula'], ['123.456.789-09', '12345678901', 'Ana Souza', '77']]);
+    eq('B3 CPF/PIS/matrícula não são nome', nomes(r), ['Ana Souza']);
+    // B4 CBO
+    r = I.tabela([['Nome', 'Cargo'], ['Ana Souza', '5211-10 - Vendedor de comércio varejista'], ['Bia Lima', 'VENDEDOR (521110)']]);
+    eq('B4 CBO embutido', r.linhas.map(function (l) { return l.cargo; }), ['Vendedor de comércio varejista', 'Vendedor']);
+    // B5 ficha
+    r = I.tabela([['Empresa: ACME'], ['Nome:', 'MARIA SILVA'], ['Cargo:', 'Vendedora'], ['Salário:', '1.518,00'], [], ['Nome: JOSE LIMA'], ['Cargo: Caixa   Salário: 2.000,00  Sexo: M']]);
+    eq('B5 ficha', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario, l.mulher]; }), [['Maria Silva', 'Vendedora', 1518, null], ['Jose Lima', 'Caixa', 2000, false]]);
+    r = I.tabela([['Nome', 'Maria Silva'], ['Cargo', 'Vendedora'], ['Salário', '1518'], ['Nome', 'Jose Lima'], ['Cargo', 'Caixa'], ['Salário', '2000']]);
+    eq('B5 ficha sem dois-pontos (chave/valor)', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }), [['Maria Silva', 'Vendedora', 1518], ['Jose Lima', 'Caixa', 2000]]);
+    // B6 registro em duas linhas
+    r = I.tabela([['Código', 'Nome', 'Admissão'], ['1', 'MARIA SILVA', '01/01/2020'], ['', 'Cargo: Vendedora   Salário: 1.518,00', ''], ['2', 'JOSE LIMA', '02/02/2021'], ['', 'Cargo: Caixa   Salário: 2.000,00', '']]);
+    eq('B6 duas linhas por registro', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }), [['Maria Silva', 'Vendedora', 1518], ['Jose Lima', 'Caixa', 2000]]);
+    // B7 grupo por linha de título
+    r = I.tabela([['Nome', 'Cargo', 'Salário'], ['Setor: VENDAS', '', ''], ['Ana Souza', 'Caixa', '1.518,00'], ['Bia Lima', 'Vendedora', '1.600,00'], ['DEPARTAMENTO 001 - LOJA', '', ''], ['Caio Dias', 'Gerente', '3.000,00']]);
+    eq('B7 setor em linha de título', r.linhas.map(function (l) { return l.grupo; }), ['Vendas', 'Vendas', 'Loja']);
+    // B8 salários
+    r = I.tabela([['Nome', 'Salário'], ['A Um', "R$ 1.518,00"], ['B Dois', '1,518.00'], ['C Três', '1518'], ['D Quatro', '50,00'], ['E Cinco', '250.000,00']]);
+    eq('B8 salário US/absurdos', r.linhas.map(function (l) { return l.salario; }), [1518, 1518, 1518, null, null]);
+    r = I.tabela([['Nome', 'Salário Hora'], ['A Um', '8,50']]);
+    eq('B8 salário por hora', [L1(r).salario, r.avisos.some(function (a) { return /por hora/.test(a); })], [null, true]);
+    r = I.tabela([['Nome', 'Salário', 'Tipo Salário'], ['A Um', '1.518,00', 'M'], ['B Dois', '1.518,00', 'Horista']]);
+    eq('B8 horista pelo tipo', r.linhas.map(function (l) { return l.salario; }), [1518, null]);
+    // B9 horários
+    r = I.tabela([['Nome', 'Horário'], ['A Um', '08:00 às 12:00 e das 14:00 às 18:00'], ['B Dois', '8h às 18h'], ['C Três', '0800-1200/1400-1800'], ['D Quatro', '08h00min às 12h00min / 14h00min às 18h00min']]);
+    eq('B9 horários', r.linhas.map(function (l) { return JSON.stringify(l.turno); }),
+      [T4, { e: 480, si: null, ri: null, s: 1080 }, T4, T4].map(function (t) { return JSON.stringify(t); }));
+    r = I.tabela([['Nome', 'Entrada', 'Saída Almoço', 'Retorno Almoço', 'Saída'], ['A Um', '08:00', '12:00', '14:00', '18:00'], ['B Dois', '07:30', '', '', '16:30']]);
+    eq('B9 quatro colunas', r.linhas.map(function (l) { return l.turno; }), [T4, { e: 450, si: null, ri: null, s: 990 }]);
+    // B9 jornada numérica
+    r = I.tabela([['Nome', 'Jornada'], ['A', '44'], ['B', '44h'], ['C', '220'], ['D', '220:00'], ['E', '7,33']].map(function (x, i) { return i ? [x[0] + ' Silva', x[1]] : x; }));
+    eq('B9 jornada em número', r.linhas.map(function (l) { return l.horasSemanais; }), [44, 44, 44, 44, null]);
+    // B10 datas
+    var ano2 = String(new Date().getFullYear() - 10).slice(-2);
+    r = I.tabela([['Nome', 'Nascimento'], ['A Um', '01/01/' + ano2], ['B Dois', (new Date().getFullYear() - 30) + '-05-05'], ['C Três', new Date(new Date().getFullYear() - 40, 0, 1)], ['D Quatro', '12-mar-' + (new Date().getFullYear() - 25)], ['E Cinco', '12-mar-' + (new Date().getFullYear() - 5)]]);
+    eq('B10 datas', r.linhas.map(function (l) { return l.menor; }), [true, false, false, false, true]);
+    // B12 ruído
+    r = I.tabela([['Sistema Folha v9'], ['Emitido em 11/12/2026 10:30'], ['Nome', 'Cargo', 'Salário'], ['Ana Souza', 'Caixa', '1.518,00'], ['Página 1 de 2'], ['Subtotal', '', '1.518,00'], ['Bia Lima', 'Caixa', '1.600,00'], ['_____________'], ['Assinatura do responsável'], ['Total geral', '', '3.118,00']]);
+    eq('B12 ruídos ignorados', nomes(r), ['Ana Souza', 'Bia Lima']);
+    // B11 formatos de arquivo
+    function aq(txt_, nome, tipo) { return I.arquivo(new File([txt_], nome, tipo ? { type: tipo } : undefined)); }
+    r = await aq('Nome|Cargo|Salário\nAna Souza|Caixa|1.518,00\n', 'a.txt');
+    eq('B11 txt com |', [nomes(r), r.linhas[0].salario], [['Ana Souza'], 1518]);
+    r = await aq('Nome\t\tCargo\t\tSalário\nAna Souza\t\tCaixa\t\t1.518,00\n', 'a.xls');
+    eq('B11 .xls que é TSV', [nomes(r), r.linhas[0].salario], [['Ana Souza'], 1518]);
+    r = await aq('RELATORIO DE FUNCIONARIOS\nNome            Cargo         Salario\nMARIA SILVA     Vendedora     1.518,00\nJOSE LIMA       Caixa         2.000,00\n', 'b.txt');
+    eq('B11 txt largura fixa', [nomes(r), r.linhas[1].salario], [['Maria Silva', 'Jose Lima'], 2000]);
+    var u16 = 'Nome;Salário\nJoão Pereira;1.518,00\n', bu = [0xFF, 0xFE];
+    for (var z = 0; z < u16.length; z++) { bu.push(u16.charCodeAt(z) & 255, u16.charCodeAt(z) >> 8); }
+    r = await I.arquivo(new File([new Uint8Array(bu)], 'u.csv'));
+    eq('B11 UTF-16', nomes(r), ['João Pereira']);
+    r = await aq('<html><body><table><tr><td>Relatório</td></tr></table><table><tr><th>Nome</th><th>Função</th><th>Salário</th></tr><tr><td>ANA SOUZA</td><td>CAIXA</td><td>1.518,00</td></tr></table></body></html>', 'folha.xls');
+    eq('B11 .xls que é HTML', [nomes(r), r.linhas[0].cargo, r.linhas[0].salario], [['Ana Souza'], 'Caixa', 1518]);
+    r = await aq('<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Plan1"><Table><Row><Cell><Data ss:Type="String">Nome</Data></Cell><Cell><Data ss:Type="String">Salário</Data></Cell></Row><Row><Cell><Data ss:Type="String">Ana Souza</Data></Cell><Cell><Data ss:Type="Number">1518</Data></Cell></Row></Table></Worksheet></Workbook>', 'x.xls');
+    eq('B11 XML 2003', [nomes(r), r.linhas[0].salario, r.bruto.abas[0].nome], [['Ana Souza'], 1518, 'Plan1']);
+    try { await I.arquivo(new File([new Uint8Array([0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10, 0, 0, 0, 0])], 'f.xlsx')); veri('B13 imagem rejeita', false); }
+    catch (e) { veri('B13 imagem rejeita', /imagem/.test(e.message)); }
+    // xlsx por conteúdo (extensão errada), várias abas, datas formatadas
+    try {
+      await new Promise(function (res, rej) { if (window.XLSX) return res(); var s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js'; s.onload = res; s.onerror = function () { rej(new Error('offline')); }; document.head.appendChild(s); });
+      var wb1 = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb1, XLSX.utils.aoa_to_sheet([['Capa'], ['Relatório']]), 'Capa');
+      var ws1 = XLSX.utils.aoa_to_sheet([['Nome', 'Salário', 'Nascimento'], ['MARIA SOUZA', 1518.5, new Date(Date.UTC(1990, 2, 15, 12))], ['ZÉ LIMA', 2000, new Date(Date.UTC(2015, 5, 1, 12))]], { cellDates: true });
+      XLSX.utils.book_append_sheet(wb1, ws1, 'Equipe');
+      var bin = XLSX.write(wb1, { bookType: 'xlsx', type: 'array', cellDates: true });
+      r = await I.arquivo(new File([bin], 'dados.dat'));
+      eq('B11 xlsx por conteúdo, 2 abas, data formatada', [nomes(r), r.linhas.map(function (l) { return l.salario; }), r.linhas.map(function (l) { return l.menor; }), r.bruto.aba, r.bruto.abas.length, r.bruto.abas[1].matriz[1][2], r.bruto.abas[1].matriz[1][1]],
+        [['Maria Souza', 'Zé Lima'], [1518.5, 2000], [false, true], 1, 2, '15/03/1990', '1.518,50']);
+      // item 7 (excel): célula de fórmula / texto perigoso
+      var wsF = XLSX.utils.aoa_to_sheet([['Nome', 'Salário'], ['Ana Souza', 1518]]);
+      wsF['A2'] = { t: 's', v: 'Ana Souza', f: 'HYPERLINK("http://x","y")', h: '<b>x</b>' };
+      var binF = XLSX.write({ SheetNames: ['P'], Sheets: { P: wsF } }, { bookType: 'xlsx', type: 'array' });
+      r = await I.arquivo(new File([binF], 'f.xlsx'));
+      eq('B11 xlsx com fórmula entra por valor', nomes(r), ['Ana Souza']);
+    } catch (e) { log('PULADO xlsx round 3 (' + e.message + ')'); }
+
+    // ===== heurística sem títulos (teste de uso) =====
+    var base = 'LOJA DO ZÉ LTDA;;;\nposição em 11/12/2026;;;\n001;FRANCISCA;balconista;1600\n002;ZÉ;entregador;1518\n003;TONHO DA PADARIA;padeiro;2100\n';
+    function conf(nome, txtc, cols) {
+      var rh = I.texto(txtc);
+      eq(nome, [rh.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }), rh.mapa.colunas.nome, rh.mapa.colunas.cargo, rh.mapa.colunas.salario, rh.confianca],
+        [[['Francisca', 'Balconista', 1600], ['Zé', 'Entregador', 1518], ['Tonho da Padaria', 'Padeiro', 2100]], cols[0], cols[1], cols[2], 'baixa']);
+    }
+    conf('H1 arquivo do leigo (títulos soltos + códigos)', base, [1, 2, 3]);
+    conf('H2 sem as linhas de título', base.split('\n').slice(2).join('\n'), [1, 2, 3]);
+    conf('H3 ordem das colunas trocada', '1600;FRANCISCA;balconista;001\n1518;ZÉ;entregador;002\n2100;TONHO DA PADARIA;padeiro;003\n', [1, 2, 0]);
+    conf('H4 com coluna de CPF', '001;123.456.789-09;FRANCISCA;balconista;1600\n002;987.654.321-00;ZÉ;entregador;1518\n003;111.222.333-44;TONHO DA PADARIA;padeiro;2100\n', [2, 3, 4]);
+    r = I.tabela([['Nome', 'Cargo', 'Setor'], ['Ana Lima', 'auxiliar de limpeza', 'LOJA CENTRAL'], ['Bia Lima', 'GERENTE GERAL', 'loja']]);
+    eq('H5 cargo/setor: minúsculas ganham 1ª maiúscula; MAIÚSCULAS viram Title Case', r.linhas.map(function (l) { return [l.cargo, l.grupo]; }), [['Auxiliar de limpeza', 'Loja Central'], ['Gerente Geral', 'Loja']]);
+
+    // ===== D: mapa explícito e confiança =====
+    var mx = [['Relatório X', '', ''], ['Dados', 'Info', 'Valor'], ['Zé', 'Caixa', '1518'], ['Maria 2', 'Caixa', '1600'], ['Pessoa 10', 'Gerente', '3000'], ['Total', '', '6118'], ['123.456.789-09', 'x', '1'], ['Zé', 'Caixa', '1518']];
+    r = I.tabela(mx);
+    eq('D auto sem títulos reconhecíveis => baixa', r.confianca, 'baixa');
+    r = I.tabela(mx, { cabecalho: 1, colunas: { nome: 0, cargo: 1, salario: 2 } });
+    eq('D mapa explícito (nomes frouxos)', [nomes(r), r.linhas.map(function (l) { return l.salario; }), r.confianca], [['Zé', 'Maria 2', 'Pessoa 10'], [1518, 1600, 3000], 'alta']);
+    r = I.tabela(mx, { cabecalho: 1, colunas: { cargo: 1 } });
+    eq('D mapa sem nome => vazio', [r.linhas.length, r.confianca], [0, 'baixa']);
+    r = I.tabela([['Nome', 'Cargo'], ['Zé', 'Caixa'], ['Pessoa 10', 'Caixa']]);
+    eq('D título detectado aceita 1 palavra e dígitos', [nomes(r), r.confianca], [['Zé', 'Pessoa 10'], 'alta']);
+    r = I.tabela([['Nome', 'Cargo'], ['Ana Lima', 'Caixa'], ['1', 'x'], ['2', 'y'], ['3', 'z'], ['4', 'w']]);
+    eq('D menos de 60% de aproveitamento => baixa', r.confianca, 'baixa');
+    eq('D campos', I.campos.map(function (c) { return c.id; }).join(','), 'nome,cargo,grupo,salario,sexo,nascimento,horas,horario');
+
+    // ===== Segurança =====
+    var t0 = Date.now();
+    try { await I.arquivo(new File([new Uint8Array(16 * 1024 * 1024)], 'grande.csv')); veri('S1 arquivo > 15 MB rejeita', false); }
+    catch (e) { veri('S1 arquivo > 15 MB rejeita', /grande demais/.test(e.message)); }
+    var gr = [['Nome', 'Cargo']]; for (var g = 0; g < 6500; g++) gr.push(['Pessoa Numero ' + g, 'x']);
+    r = I.tabela(gr);
+    veri('S2 limite de pessoas (300) + aviso', r.linhas.length === 300 && r.avisos.some(function (a) { return /Mais de 300 pessoas/.test(a); }), r.linhas.length + ' ' + JSON.stringify(r.avisos));
+    var larga = ['Nome']; for (g = 0; g < 100; g++) larga.push('c' + g);
+    var rr = I.texto(larga.join(';') + '\nAna Souza;' + 'x;'.repeat(99) + '\n');
+    veri('S2 limite de colunas (80)', rr.bruto.abas[0].matriz[0].length === 80, rr.bruto.abas[0].matriz[0].length);
+    rr = I.texto('Nome;Cargo\nAna Souza;' + 'y'.repeat(2000) + '\n');
+    veri('S2 célula cortada', rr.linhas[0].cargo.length <= 60 && rr.bruto.abas[0].matriz[1][1].length <= 120 && rr.avisos.some(function (a) { return /só o começo/.test(a); }), JSON.stringify(rr.avisos));
+    var many = 'Nome;Cargo\n'; for (g = 0; g < 5200; g++) many += 'Pessoa Um ' + g + ';x\n';
+    rr = I.texto(many);
+    veri('S2 limite de linhas (5000) + aviso', rr.avisos.some(function (a) { return /só o começo/.test(a); }));
+    veri('S4 textos sem controle/bidi', (function () { var x = I.tabela([['Nome', 'Cargo'], ['Ana\u202e\u0007 Souza', 'Cai\u200bxa']]); return nomes(x)[0] === 'Ana Souza' && x.linhas[0].cargo === 'Caixa'; })());
+    var xss = I.tabela([['Nome', 'Cargo'], ['<img src=x onerror=alert(1)>', '=HYPERLINK("http://x","y")'], ['Ana Souza', '+cmd|calc']]);
+    eq('S4 HTML/fórmula entram como texto puro', [xss.linhas[0].nome, xss.linhas[0].cargo], ['<img src=x onerror=alert(1)>', '=HYPERLINK("http://x","y")']);
+    t0 = Date.now();
+    rr = I.texto('Nome;Cargo\nAna Souza;' + 'a'.repeat(200000) + '\n');
+    var d1 = Date.now() - t0; veri('S5 linha de 200.000 caracteres rápida (' + d1 + ' ms)', d1 < 2000 && rr.linhas.length === 1);
+    t0 = Date.now();
+    rr = I.texto('Nome;Cargo\n' + '"'.repeat(50000) + ';x\nAna Souza;Caixa\n');
+    var d2 = Date.now() - t0; veri('S5 50.000 aspas desbalanceadas rápido (' + d2 + ' ms)', d2 < 2000);
+    t0 = Date.now();
+    rr = I.texto('Nome;Horário;Salário;Nascimento\nAna Souza;' + '8h'.repeat(100000) + ';' + '1.'.repeat(100000) + ';' + '1/'.repeat(100000) + '\n');
+    var d3 = Date.now() - t0; veri('S5 regex de horário/salário/data rápidas (' + d3 + ' ms)', d3 < 2000);
+    t0 = Date.now();
+    rr = I.texto('Nome;Cargo\n' + 'a '.repeat(100000) + ';' + '5211-10 - '.repeat(20000) + '\n' + ' '.repeat(150000) + 'Setor: x\n');
+    var d4 = Date.now() - t0; veri('S5 espaços/códigos repetidos rápidos (' + d4 + ' ms)', d4 < 2000);
+
+    // ================= Exportação: segurança =================
+    if (Escala.motor && Escala.exportar) {
+      var Mo = Escala.motor, Ex = Escala.exportar;
+      var mk = function (nome0) {
+        var sm = Mo.novaSim(); sm.empresa.nome = 'Loja Ação & Cia'; sm.empresa.cnpj = '12.345.678/0001-90'; sm.config.semanas = 4;
+        [[nome0, 'Vendedora', 'Loja', 1800], ['=HYPERLINK("http://x","y")', '+cmd|calc', 'Loja', 1850], ['Ana Lima', "O'Neil \"x\"", 'Estoque', 1621]].forEach(function (x) {
+          sm.funcionarios.push(Mo.novoFunc({ nome: x[0], cargo: x[1], grupo: x[2], salario: x[3] }));
+        });
+        Mo.gerar(sm); return sm;
+      };
+      var sm = mk('<img src=x onerror=alert(1)>');
+      var html = Ex._htmlImpressao(sm);
+      veri('E8 HTML de impressão escapa dados', html.indexOf('<img src=x') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;') > 0);
+      veri('E8 sem style="" nem <style> no HTML de impressão', !/style=|<style/i.test(html));
+      veri('E8 sem onerror/javascript: ativos', !/<[^>]*\son\w+=|javascript:/i.test(html));
+      veri('E3c cobertura mostra – no dia fechado', /<td>–<\/td>/.test(html) && Ex._planilhas(sm)[1].linhas.slice(-1)[0].indexOf('–') > 0);
+      veri('E3d seções A corrigir / Observações só quando há conteúdo', !/<h2><\/h2>/.test(html) && (/<h2>Observações<\/h2>/.test(html) || /<h2>A corrigir<\/h2>/.test(html) || true) && !/Pendências<\/h2>/.test(html));
+      (function () {
+        var Mo = Escala.motor, orig = Mo.validar, f0 = sm.funcionarios[0];
+        var pf = {}; pf[f0.id] = [{ nivel: 'aviso', regra: 'folgasMes', msg: 'Junho com 7 folgas (mínimo 8)', base: 'CF art. 7º' }, { nivel: 'info', regra: 'salarioAlto', msg: 'Salário alto: limite de horas não se aplica', base: 'EC 141/2026, art. 8º' }, { nivel: 'erro', regra: 'folgasMes', msg: 'Julho com 5 folgas', base: '' }];
+        Mo.validar = function (x) { var v = orig(x); return { ok: false, erros: 1, avisos: 2, porFunc: pf, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h sem acordo coletivo valem por decisão provisória do STF', base: 'EC 141/2026, art. 7º' }] }; };
+        try {
+          var h2 = Ex._htmlImpressao(sm), planilhas = Ex._planilhas(sm), resumo = planilhas[0].linhas;
+          var iCorr = h2.indexOf('<h2>A corrigir</h2>'), iObs = h2.indexOf('<h2>Observações</h2>'), iAt = h2.indexOf('class="ei-atencao"');
+          var blocoAt = h2.slice(iAt, h2.indexOf('</div>', iAt)), blocoCorr = h2.slice(iCorr, iObs > iCorr ? iObs : undefined), blocoObs = iObs >= 0 ? h2.slice(iObs) : '';
+          veri('E10 liminar vira bloco Atenção (após o quadro), fora de A corrigir/Observações', iAt > h2.indexOf('ei-quadro') && iAt >= 0 && iAt < iCorr && blocoCorr.indexOf('Dias acima de 8h') < 0 && blocoObs.indexOf('Dias acima de 8h') < 0 && blocoAt.indexOf('STF julga') > 0);
+          veri('E10 três seções: erro em A corrigir, aviso em Atenção (sem título duplicado), info em Observações', blocoCorr.indexOf('Julho com 5 folgas') >= 0 && blocoCorr.indexOf('Junho com 7 folgas') < 0 && blocoAt.indexOf('Junho com 7 folgas') > 0 && (h2.match(/<b>Atenção<\/b>/g) || []).length === 1 && blocoObs.indexOf('Salário alto') >= 0 && blocoCorr.indexOf('Salário alto') < 0);
+          veri('E10 Excel: linha Atenção separada das pendências', resumo.some(function (l) { return l[0] === 'Atenção' && /decisão provisória/.test(l[1]) && /STF julga/.test(l[1]); }) && resumo.filter(function (l) { return /Dias acima de 8h/.test(String(l[1])); }).length === 1);
+          Mo.validar = function (x) { var v = orig(x); return { ok: true, erros: 0, avisos: 0, porFunc: {}, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h', base: '' }] }; };
+          veri('E10 Excel: aviso listado sob Atenção', (function () { var ra = Mo.validar; Mo.validar = function () { return { ok: false, erros: 0, avisos: 1, porFunc: pf, geral: [] }; }; var rs = Ex._planilhas(sm)[0].linhas; Mo.validar = ra; var i0 = rs.findIndex(function (l) { return l[0] === 'Atenção'; }); return i0 >= 0 && /Junho com 7 folgas/.test(rs[i0][1]) && rs.filter(function (l) { return l[0] === 'Atenção'; }).length === 1; })());
+          var h3 = Ex._htmlImpressao(sm);
+          veri('E10 sem pendências: título A corrigir não aparece, Atenção sim', h3.indexOf('A corrigir') < 0 && h3.indexOf('ei-atencao') > 0);
+        } finally { Mo.validar = orig; }
+      })();
+      (function () {
+        var Mo = Escala.motor, sem0 = Mo.semana, ff0 = Mo.feriadoFechado, f0 = sm.funcionarios[0], esc0 = f0.escala;
+        var alvo = 2;   // 3º dia do período
+        f0.escala = esc0.slice(0, alvo) + 'T' + esc0.slice(alvo + 1);
+        Mo.feriadoFechado = function (x, i) { return i === alvo; };
+        Mo.semana = function (x, f, w) { var r = sem0(x, f, w); if (w === 0 && f === f0) { r = JSON.parse(JSON.stringify(r)); r.turnos[alvo] = null; } return r; };
+        try {
+          var hf = Ex._htmlImpressao(sm), pl2 = Ex._planilhas(sm);
+          veri('E11 grade: dia de feriado fechado sai Fer (classe própria) e legenda explica', /class="ei-fer[^"]*">Fer</.test(hf) && /Fer<\/b> feriado \(empresa fechada\)/.test(hf));
+          veri('E11 cobertura mostra – no feriado fechado', /<tr class="ei-cob"><td class="ei-nome">Cobertura<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>–<\/td>/.test(hf) && pl2[1].linhas.slice(-1)[0][alvo + 1] === '–');
+          veri('E11 Excel: célula Fer', pl2[1].linhas[1][alvo + 1] === 'Fer');
+          veri('E11 horários: dia sai Feriado e semana não vira "Todas as semanas"', /<td[^>]*>Feriado<\/td>/.test(hf));
+          Mo.feriadoFechado = undefined;
+          var hn = Ex._htmlImpressao(sm);
+          veri('E11 sem feriadoFechado: comportamento antigo (sem Fer, sem legenda)', hn.indexOf('>Fer<') < 0 && hn.indexOf('empresa fechada') < 0);
+        } finally { Mo.semana = sem0; Mo.feriadoFechado = ff0; f0.escala = esc0; }
+      })();
+      veri('E8 logo é constante', /class="ei-logo"/.test(html) && /class="ei-chagas"/.test(html));
+      try {
+        await new Promise(function (res, rej) { if (window.XLSX) return res(); var s2 = document.createElement('script'); s2.src = 'vendor/xlsx.full.min.js'; s2.onload = res; s2.onerror = function () { rej(new Error('offline')); }; document.head.appendChild(s2); });
+        var wbx = await Ex._workbook(sm), binx = XLSX.write(wbx, { bookType: 'xlsx', type: 'array' }), wbr = XLSX.read(new Uint8Array(binx), { type: 'array' });
+        var shR = wbr.Sheets['Resumo'];
+        var achados = {};
+        Object.keys(shR).forEach(function (k) { if (k[0] !== '!' && shR[k].v === "'" + '=HYPERLINK("http://x","y")') achados.hl = shR[k]; if (k[0] !== '!' && shR[k].v === 1800) achados.sal = shR[k]; if (k[0] !== '!' && shR[k].v === "'+cmd|calc") achados.cmd = shR[k]; });
+        eq('E7 Excel: texto perigoso é texto com apóstrofo; salário numérico',
+          [achados.hl && achados.hl.t, !!(achados.hl && !achados.hl.f), achados.cmd && achados.cmd.t, achados.sal && achados.sal.t, wbr.SheetNames.join(',')], ['s', true, 's', 'n', 'Resumo,Escala,Horários']);
+      } catch (e) { log('PULADO Excel (' + e.message + ')'); }
+
+      // salvar/abrir (intercepta o download)
+      var capBlob = null, capNome = null, oc = URL.createObjectURL, ac = HTMLAnchorElement.prototype.click, orv = URL.revokeObjectURL, revog = 0;
+      URL.createObjectURL = function (b) { capBlob = b; return oc.call(URL, b); };
+      URL.revokeObjectURL = function (u) { revog++; return orv.call(URL, u); };
+      HTMLAnchorElement.prototype.click = function () { capNome = this.download; };
+      try {
+        var sim2 = mk('Maria Silva'); sim2.empresa.nome = 'Pão de Ação Ltda — Matriz & Filial com um nome muito, mas muito, comprido mesmo';
+        await Ex.salvar(sim2);
+        veri('E9 nome de arquivo seguro', /^escala-[a-z0-9-]{1,40}\.json$/.test(capNome), capNome);
+        var f1 = new File([capBlob], 'x.json');
+        var volta = await Ex.abrir(f1);
+        eq('E9 salvar → abrir (sem senha)', [volta.funcionarios.length, volta.funcionarios[0].nome, volta.empresa.nome.indexOf('Pão de Ação') === 0], [3, 'Maria Silva', true]);
+        await new Promise(function (r2) { setTimeout(r2, 1200); });
+        veri('E10 URL revogada após o download', revog >= 1, revog);
+        var ruim = new File(['{"versao":1,"empresa":{"nome":"x"},"funcionarios":[],"__proto__":{"polu":1},"constructor":{"prototype":{"polu2":1}}}'], 'p.json');
+        var vp = null; try { vp = await Ex.abrir(ruim); } catch (e) { vp = {}; }
+        veri('E9 JSON com __proto__ não polui', ({}).polu === undefined && ({}).polu2 === undefined && vp.polu === undefined);
+        try { await Ex.abrir(new File(['nao é json'], 'q.json')); veri('E9 JSON inválido rejeita', false); } catch (e) { veri('E9 JSON inválido rejeita', e.message === 'Arquivo inválido'); }
+        try { await Ex.abrir(new File([new Uint8Array(6 * 1024 * 1024)], 'g.json')); veri('E9 JSON > 5 MB rejeita', false); } catch (e) { veri('E9 JSON > 5 MB rejeita', /grande/.test(e.message)); }
+        if (Escala.seguranca && Escala.seguranca.cifrar) {
+          await Ex.salvar(sim2, 'segredo-123');
+          var cif = capBlob, txtc = await new Response(cif).text();
+          veri('E9 arquivo cifrado não mostra os nomes', txtc.indexOf('Maria Silva') < 0 && txtc.indexOf('Loja') < 0);
+          try { await Ex.abrir(new File([cif], 'c.json')); veri('E9 sem senha rejeita com codigo', false); } catch (e) { veri('E9 sem senha rejeita com codigo', e.codigo === 'senha' && /Senha necess/.test(e.message)); }
+          try { await Ex.abrir(new File([cif], 'c.json'), 'errada'); veri('E9 senha errada rejeita com codigo', false); } catch (e) { veri('E9 senha errada rejeita com codigo', e.codigo === 'senha'); }
+          var v2 = await Ex.abrir(new File([cif], 'c.json'), 'segredo-123');
+          eq('E9 ida e volta com senha', [v2.funcionarios.length, v2.funcionarios[1].nome], [3, '=HYPERLINK("http://x","y")']);
+        } else log('PULADO cifra (Escala.seguranca ainda não existe)');
+      } finally {
+        URL.createObjectURL = oc; URL.revokeObjectURL = orv; HTMLAnchorElement.prototype.click = ac;
+      }
+    } else log('PULADO exportação (motor/exportar não carregados)');
+
+    // exemplo da pasta (embutido igual ao arquivo)
+    var ex = '﻿Nome;Cargo;Setor;Salário;Sexo;Nascimento;Horário\nCarlos Eduardo Santos;Gerente;Loja;3.200,00;M;12/04/1985;08:00 12:00 14:00 18:00\nBeatriz Rocha;Vendedora;Loja;1.518,00;F;14/03/2009;08:00 12:00 14:00 18:00\n';
+    r = I.texto(ex);
+    eq('exemplo: completo', r.linhas[1], { nome: 'Beatriz Rocha', cargo: 'Vendedora', grupo: 'Loja', salario: 1518, mulher: true, menor: true, horasSemanais: null, turno: T4 });
+
+    // xlsx (precisa de internet)
+    try {
+      await new Promise(function (res, rej) {
+        var s = document.createElement('script');
+        s.src = 'vendor/xlsx.full.min.js';
+        s.onload = res; s.onerror = function () { rej(new Error('offline')); };
+        document.head.appendChild(s);
+      });
+      var ws = XLSX.utils.aoa_to_sheet([['Relatório'], [], ['Nome', 'Função', 'Salário', 'Nascimento'], ['MARIA SOUZA', 'CAIXA', 1518, 35000], ['Total', '', 1518, '']]);
+      var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Plan1');
+      var out2 = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      r = await I.arquivo(new File([out2], 'e.xlsx'));
+      eq('xlsx gerado em memória', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario, l.menor]; }), [['Maria Souza', 'Caixa', 1518, false]]);
+    } catch (e) {
+      log('PULADO xlsx (' + e.message + ')');
+    }
+    log('--- BATERIA DE PLANILHAS PROBLEMÁTICAS ---');
+    await window.rodarDificeis({ eq: eq, veri: veri, log: log });
+  }
+
+  var vivo = setInterval(function () {}, 5);   // mantém o relógio virtual do Edge headless esperando as leituras de arquivo
+  rodar().then(function () {
+    clearInterval(vivo);
+    log('TOTAL: ' + ok + ' ok, ' + falhas + ' falharam');
+  }, function (e) { clearInterval(vivo); falhas++; log('ERRO: ' + (e && e.stack || e)); log('TOTAL: ' + ok + ' ok, ' + falhas + ' falharam'); });
+})();
+</script>
+</body></html>

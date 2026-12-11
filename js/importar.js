@@ -1,0 +1,1360 @@
+/* Escala.importar — leitura do relatório da equipe (xlsx/xls/ods/csv/txt/html/pdf), de qualquer sistema */
+(function () {
+  'use strict';
+  var E = window.Escala = window.Escala || {};
+
+  // bibliotecas embutidas no projeto (lista fixa; nunca uma URL qualquer, nunca internet)
+  var LIB = {
+    xlsx: 'vendor/xlsx.full.min.js',
+    pdf: 'vendor/pdf.min.js',
+    pdfw: 'vendor/pdf.worker.min.js'
+  };
+  var MAX_LINHAS_BRUTO = 2000;   // linhas devolvidas em bruto.abas[].matriz
+  var MAX_CEL = 500, CFG = { espera: 15000 };
+  function lim() {
+    var l = (E.seguranca && E.seguranca.limites) || {};
+    return {
+      linhas: l.linhas || 5000, colunas: l.colunas || 80, funcionarios: l.funcionarios || 300,
+      arquivoMB: l.arquivoMB || 15, nome: l.nome || 80, texto: l.texto || 60
+    };
+  }
+  // texto seguro: usa Escala.seguranca.texto quando existe; senão limpeza mínima equivalente
+  function T(v, max) {
+    if (E.seguranca && E.seguranca.texto) return E.seguranca.texto(v, max);
+    var s = v == null ? '' : String(v);
+    s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
+    return max ? s.slice(0, max) : s;
+  }
+
+  var cacheLib = {};
+  function carregar(nome) {
+    var url = LIB[nome];
+    if (!url) return Promise.reject(new Error('Biblioteca desconhecida'));
+    if ((nome === 'xlsx' && window.XLSX) || (nome === 'pdf' && window.pdfjsLib) || (nome === 'pdfw' && window.pdfjsWorker)) return Promise.resolve();
+    if (cacheLib[nome]) return cacheLib[nome];
+    cacheLib[nome] = new Promise(function (ok, err) {
+      var sc = document.createElement('script');
+      sc.src = url; sc.async = true;
+      sc.onload = function () { ok(); };
+      sc.onerror = function () { sc.remove(); delete cacheLib[nome]; err(new Error('Não consegui carregar o leitor deste tipo de arquivo')); };
+      document.head.appendChild(sc);
+    });
+    return cacheLib[nome];
+  }
+
+  var CAMPOS = [
+    { id: 'nome', rotulo: 'Nome' }, { id: 'cargo', rotulo: 'Cargo' }, { id: 'grupo', rotulo: 'Setor' },
+    { id: 'salario', rotulo: 'Salário' }, { id: 'sexo', rotulo: 'Sexo' }, { id: 'nascimento', rotulo: 'Nascimento' },
+    { id: 'horas', rotulo: 'Horas' }, { id: 'horario', rotulo: 'Horário' }
+  ];
+
+  /* ---------- utilidades de texto ---------- */
+  function txt(c) {
+    if (c == null) return '';
+    if (c instanceof Date) {
+      if (isNaN(c.getTime())) return '';
+      return c.getFullYear() + '-' + ('0' + (c.getMonth() + 1)).slice(-2) + '-' + ('0' + c.getDate()).slice(-2);
+    }
+    return String(c).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '').replace(/\u00a0/g, ' ').trim();
+  }
+  function sem(s) { return txt(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function norm(s) { return sem(s).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  // minúsculas sem acento preservando o comprimento (para achar posições no texto original)
+  function fold(s) {
+    return String(s).split('').map(function (ch) { return ch.normalize('NFD').charAt(0); }).join('').toLowerCase();
+  }
+  function vazia(r) { for (var i = 0; i < r.length; i++) if (txt(r[i]) !== '') return false; return true; }
+  function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  var MIN = { da: 1, de: 1, do: 1, dos: 1, das: 1, e: 1 };
+  function bonito(s) {
+    s = txt(s).replace(/\s+/g, ' ');
+    if (!s) return s;
+    if (s !== s.toUpperCase() && s !== s.toLowerCase()) return s;
+    if (s === s.toLowerCase() && !RE_NOME.test(s)) return s;
+    return s.toLowerCase().split(' ').map(function (w, i) {
+      if (i > 0 && MIN[w]) return w;
+      return w.replace(/(^|[-'’\/(])([a-zà-ÿ])/g, function (_, a, b) { return a + b.toUpperCase(); });
+    }).join(' ');
+  }
+
+  // cargo/setor: tudo minúsculo ganha só a 1ª maiúscula; MAIÚSCULAS viram Title Case
+  function bonitoTexto(s) {
+    s = txt(s).replace(/\s+/g, ' ');
+    if (s && s === s.toLowerCase() && s !== s.toUpperCase()) return s.charAt(0).toUpperCase() + s.slice(1);
+    return bonito(s);
+  }
+  var LET = 'A-Za-zÀ-ÖØ-öø-ÿ';
+  var RE_NOME = new RegExp('^[' + LET + "][" + LET + "'’.,\\- ]*$");
+  var RE_NAOLETRA = new RegExp('[^' + LET + ']', 'g');
+  function nomeValido(s, minPalavras) {
+    s = txt(s);
+    if (!s || !RE_NOME.test(s)) return false;
+    if (s.replace(RE_NAOLETRA, '').length < 2) return false;
+    var pal = s.replace(/[.,]/g, ' ').split(/\s+/).filter(function (p) { return p.replace(RE_NAOLETRA, '').length >= 1; });
+    return pal.length >= (minPalavras || 1);
+  }
+  // nome aceito quando a coluna foi apontada (por título ou pelo usuário): qualquer texto que não seja lixo
+  function nomeFrouxo(s) {
+    s = txt(s);
+    if (!s || s.length > 200) return false;
+    if (!new RegExp('[' + LET + ']').test(s)) return false;
+    if (/^[\d.\-\/\s,:]+$/.test(s) || s.indexOf('@') >= 0) return false;
+    if (parseData(s)) return false;
+    return true;
+  }
+  // tira código/matrícula/CBO embutido: '000123 - MARIA', '5211-10 - Vendedor', 'MARIA (123)'
+  function limpaCodigo(s) {
+    s = txt(s);
+    s = s.replace(new RegExp('^\\s*\\d[\\d.\\-\\/]*\\s*[-–:)]?\\s*(?=[' + LET + '])'), '');
+    s = s.replace(/\s*[(\[]\s*[\d.\-\/]+\s*[)\]]\s*$/, '');
+    return s.trim();
+  }
+
+  /* ---------- valores ---------- */
+  function dinheiro(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+    var s = String(v).trim().replace(/^['’`]+/, '').replace(/\s*cr$/i, '').replace(/R\$|\s| /gi, '');
+    if (!/^[\d.,]+$/.test(s)) return null;
+    var lc = s.lastIndexOf(','), lp = s.lastIndexOf('.');
+    if (lc >= 0 && lp >= 0) {
+      if (lc > lp) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lc >= 0) {
+      if (/^\d{1,3}(,\d{3})+$/.test(s)) s = s.replace(/,/g, '');
+      else s = s.replace(/,(?=.*,)/g, '').replace(',', '.');
+    } else if (lp >= 0) {
+      if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+      else s = s.replace(/\.(?=.*\.)/g, '');
+    }
+    var n = parseFloat(s);
+    return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  }
+  function salarioValido(v) { return v != null && v >= 100 && v <= 200000 ? v : null; }
+
+  function sexo(v) {
+    var s = sem(v);
+    if (!s) return null;
+    if (/^(f|mulher|femea)/.test(s)) return true;
+    if (/^(m|h$|homem)/.test(s)) return false;
+    return null;
+  }
+
+  var MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12, feb: 2, apr: 4, may: 5, aug: 8, sep: 9, oct: 10, dec: 12 };
+  function parseData(v) {
+    if (v instanceof Date) return isNaN(v.getTime()) ? null : v;
+    if (typeof v === 'number') {
+      if (v >= 10000 && v < 60000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000 + 12 * 3600000);
+      return null;
+    }
+    var s = txt(v), m;
+    if (!s) return null;
+    if (/^\d{5}$/.test(s)) return parseData(parseInt(s, 10));
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s))) return mk(+m[1], +m[2], +m[3]);
+    if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/.exec(s))) {
+      var y = +m[3];
+      if (m[3].length === 2) y = y > (new Date().getFullYear() % 100) ? 1900 + y : 2000 + y;
+      return mk(y, +m[2], +m[1]);
+    }
+    if ((m = /^(\d{1,2})[\/.\- ]+([a-z]{3,9})\.?[\/.\- ]+(\d{2,4})/.exec(sem(s)))) {
+      var mo = MESES[m[2].slice(0, 3)];
+      if (mo) {
+        var y2 = +m[3];
+        if (m[3].length === 2) y2 = y2 > (new Date().getFullYear() % 100) ? 1900 + y2 : 2000 + y2;
+        return mk(y2, mo, +m[1]);
+      }
+    }
+    return null;
+    function mk(y, mo, d) {
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900) return null;
+      return new Date(y, mo - 1, d, 12);
+    }
+  }
+  function menorDeIdade(v) {
+    var d = parseData(v);
+    if (!d) return null;
+    var y, mo, dia;
+    if (typeof v === 'number' || /^\d{5}$/.test(txt(v))) { y = d.getUTCFullYear(); mo = d.getUTCMonth(); dia = d.getUTCDate(); }
+    else { y = d.getFullYear(); mo = d.getMonth(); dia = d.getDate(); }
+    var h = new Date();
+    var idade = h.getFullYear() - y;
+    if (h.getMonth() < mo || (h.getMonth() === mo && h.getDate() < dia)) idade--;
+    if (idade < 0 || idade > 110) return null;
+    return idade < 18;
+  }
+
+  var MAPA_HORAS = { 220: 44, 210: 42, 200: 40, 180: 36, 150: 30 };
+  function normHoras(v) {
+    if (!(v > 0)) return null;
+    if (v > 60) v = MAPA_HORAS[Math.round(v)] || Math.round(v / 5 * 10) / 10;
+    return v > 12 && v <= 60 ? v : null;   // até 12 = jornada diária: ignora
+  }
+  function horas(c) {
+    var m = /\d+(?:[.,]\d+)?/.exec(txt(c));
+    if (!m) return null;
+    return normHoras(parseFloat(m[0].replace(',', '.')));
+  }
+
+  // horários: '08:00', '8h', '8h30', '08h00min', '0800-1200/1400-1800'
+  function temposDe(s) {
+    s = txt(s);
+    var mm = /^\D*(\d{1,2})\s*[-–]\s*(\d{1,2})\s*(?:[\/ ]\s*(\d{1,2})\s*[-–]\s*(\d{1,2}))?\D*$/.exec(s);
+    if (mm && !/[:hH]/.test(s)) {
+      var vv = mm.slice(1).filter(function (x) { return x != null; }).map(function (x) { return +x * 60; });
+      if (vv.every(function (x) { return x <= 1440; })) return vv;
+    }
+    var re = /(\d{1,2})\s*(?:[:hH]\s*(\d{2})(?:\s*min)?|[hH](?![a-zA-Z0-9]))/g, m, v = [];
+    while ((m = re.exec(s))) {
+      var h = +m[1], mi = m[2] != null ? +m[2] : 0;
+      if (h > 24 || mi > 59) continue;
+      v.push(h * 60 + mi);
+    }
+    if (v.length === 2 || v.length === 4) return v;
+    var re2 = /(?:^|[^\d:.,])([01]\d|2[0-4])([0-5]\d)(?!\d)/g;
+    var w = [];
+    while ((m = re2.exec(s))) w.push(+m[1] * 60 + +m[2]);
+    return (w.length === 2 || w.length === 4) ? w : v;
+  }
+  function montaTurno(v) {
+    if (v.length !== 2 && v.length !== 4) return null;
+    v = v.slice();
+    for (var i = 1; i < v.length; i++) while (v[i] < v[i - 1]) v[i] += 1440;
+    if (v.length === 2) return { e: v[0], si: null, ri: null, s: v[1] };
+    return { e: v[0], si: v[1], ri: v[2], s: v[3] };
+  }
+  function turno(c) { return montaTurno(temposDe(c)); }
+  function umTempo(c) {
+    var v = temposDe(txt(c) + ' ' + txt(c));
+    var m = /(\d{1,2})\s*[:hH]\s*(\d{2})/.exec(txt(c)) || /^(\d{1,2})\s*[hH]$/.exec(txt(c));
+    if (m) return +m[1] * 60 + (m[2] ? +m[2] : 0);
+    var m2 = /^(\d{2})(\d{2})$/.exec(txt(c));
+    if (m2) return +m2[1] * 60 + +m2[2];
+    return v.length ? null : null;
+  }
+
+  /* ---------- sinônimos de títulos ---------- */
+  var SINS = [];
+  function S(f, lista, w) { lista.forEach(function (s) { SINS.push({ f: f, s: s, w: w || s.length }); }); }
+  S('nome', ['nome', 'nome completo', 'nome do funcionario', 'nome funcionario', 'nome do colaborador', 'nome colaborador', 'nome empregado', 'nome do empregado', 'razao nome',
+    'funcionario', 'funcionaria', 'funcionario a', 'funcionarios', 'colaborador', 'colaboradora', 'colaboradores', 'empregado', 'empregada', 'empregados', 'servidor', 'servidora', 'contratado', 'trabalhador', 'trabalhadores']);
+  S('sobrenome', ['sobrenome', 'ultimo nome']);
+  S('cargo', ['cargo', 'funcao', 'ocupacao', 'descricao do cargo', 'desc cargo', 'descricao cargo', 'cbo descricao', 'titulo do cargo', 'titulo cargo', 'atividade', 'profissao']);
+  S('grupo', ['setor', 'departamento', 'depto', 'dpto', 'dep', 'area', 'lotacao', 'secao', 'centro de custo', 'c custo', 'centro custo', 'custo', 'filial', 'unidade', 'equipe', 'local de trabalho', 'local trabalho']);
+  S('salario', ['salario base', 'salario contratual', 'sal base', 'salario mensal', 'salario atual', 'salario nominal'], 300);
+  S('salario', ['salario', 'sal'], 200);
+  S('salario', ['vlr salario', 'valor salario', 'remuneracao', 'vencimento', 'vencimentos', 'ordenado'], 150);
+  S('salario', ['valor'], 50);
+  S('salario', ['salario bruto'], 40);
+  S('salhora', ['salario hora', 'valor hora', 'vlr hora', 'salario por hora', 'valor da hora', 'sal hora', 'valor hora normal'], 100);
+  S('tipo', ['tipo salario', 'tipo de salario', 'tipo pagamento', 'tipo de pagamento', 'forma de pagamento', 'tp salario', 'tipo de remuneracao']);
+  S('sexo', ['sexo', 'genero']);
+  S('nascimento', ['nascimento', 'nasc', 'data nasc', 'dt nasc', 'data de nascimento', 'dt nascimento', 'data nascimento']);
+  S('horas', ['horas semanais', 'horas', 'hrs', 'horas mes', 'horas mensais', 'h mensais', 'carga horaria', 'carga hor', 'jornada', 'horas semana', 'hs semanais', 'hs mensais', 'hs mes']);
+  S('horario', ['horario', 'horario de trabalho', 'horario trabalho', 'jornada de trabalho', 'turno', 'escala', 'expediente']);
+  S('ent', ['entrada', 'hora entrada', 'entrada 1', 'ent', 'hora de entrada', '1 entrada', 'entrada manha']);
+  S('si', ['saida almoco', 'saida intervalo', 'intervalo saida', 'inicio intervalo', 'saida 1', '1 saida', 'saida para almoco', 'saida refeicao', 'inicio almoco', 'almoco saida']);
+  S('ri', ['retorno', 'volta', 'retorno almoco', 'volta almoco', 'retorno intervalo', 'entrada 2', 'fim intervalo', '2 entrada', 'fim almoco', 'retorno do almoco', 'volta intervalo', 'almoco retorno', 'intervalo retorno', 'entrada tarde']);
+  S('sai', ['saida', 'hora saida', 'saida final', 'saida 2', '2 saida', 'hora de saida', 'saida fim', 'termino']);
+  S('sit', ['situacao', 'status', 'situacao atual']);
+  S('dem', ['demissao', 'data demissao', 'dt demissao', 'rescisao', 'data rescisao', 'desligamento', 'data desligamento', 'dt desligamento', 'data de demissao']);
+  var PALAVRAS = {};
+  SINS.forEach(function (e) { e.s.split(' ').forEach(function (w) { PALAVRAS[w] = 1; }); });
+  var SO_EXATO = { horas: 1, hrs: 1, ent: 1, dep: 1, custo: 1, sal: 1, termino: 1 };
+  var CAMPOS_CONTA = ['nome', 'cargo', 'grupo', 'salario', 'sexo', 'nascimento', 'horas', 'horario'];
+  var RE_BLOQ_SAL = /(^| )(liquido|desconto|descontos|inss|fgts|irrf|total|hora|horas|hr|13|ferias|familia|adicional|periculosidade|insalubridade|extra|extras|comissao|bonus)( |$)/;
+  var RE_BLOQ_NOME = /(^| )(empresa|mae|pai|social|fantasia|conjuge|dependente|filho)( |$)/;
+  var RE_COD = /(^| )(cod|codigo|cd|id|numero|num|n)( |$)/;
+
+  function mapa(row) {
+    var res = {};
+    for (var j = 0; j < row.length; j++) {
+      var c = norm(row[j]);
+      if (!c || c.length > 60) continue;
+      if (!c.split(' ').some(function (w) { return PALAVRAS[w] === 1; })) continue;
+      if (RE_BLOQ_NOME.test(c)) continue;
+      var best = null;
+      for (var k = 0; k < SINS.length; k++) {
+        var e = SINS[k], ex = c === e.s;
+        var ct = !SO_EXATO[e.s] && (' ' + c + ' ').indexOf(' ' + e.s + ' ') >= 0;
+        if (!ex && !ct) continue;
+        if ((e.f === 'nome' || e.f === 'cargo' || e.f === 'grupo') && RE_COD.test(c) && !/(^| )(desc|descricao)( |$)/.test(c)) continue;
+        if (e.f === 'salario' && RE_BLOQ_SAL.test(c)) continue;
+        var sc = (ex ? 1000 : 0) + e.w;
+        if (!best || sc > best.sc) best = { f: e.f, sc: sc, ex: ex };
+      }
+      if (best) {
+        var cur = res[best.f];
+        if (!cur || best.sc > cur.sc) res[best.f] = { col: j, sc: best.sc, ex: best.ex };
+      }
+    }
+    return res;
+  }
+  function pontos(mp) {
+    var n = 0;
+    CAMPOS_CONTA.forEach(function (f) { if (mp[f]) n++; });
+    if (!mp.horario && mp.ent && mp.sai) n++;
+    return n;
+  }
+  function pareceTitulo(r) {
+    var n = 0;
+    for (var i = 0; i < r.length; i++) {
+      var t = txt(r[i]);
+      if (!t) continue;
+      n++;
+      if (/^[\d.,\/:\-\sR$%]+$/.test(t) || parseData(t)) return false;
+    }
+    return n > 0;
+  }
+  function juntaLinhas(a, b) {
+    var n = Math.max(a.length, b.length), r = [];
+    for (var i = 0; i < n; i++) r.push((txt(a[i]) + ' ' + txt(b[i])).trim());
+    return r;
+  }
+  function colsDe(mp) {
+    var col = {}, ext = {};
+    Object.keys(mp).forEach(function (f) {
+      if (CAMPOS_CONTA.indexOf(f) >= 0) col[f] = mp[f].col; else ext[f] = mp[f].col;
+    });
+    return { col: col, ext: ext };
+  }
+  function achaCab(m) {
+    var melhor = null;
+    for (var i = 0; i < m.length && i < 60; i++) {
+      var mp = mapa(m[i]), p = pontos(mp), idx = i, hdr = m[i];
+      if (i + 1 < m.length && pareceTitulo(m[i + 1])) {
+        var h2 = juntaLinhas(m[i], m[i + 1]), mp2 = mapa(h2), p2 = pontos(mp2), p1 = pontos(mapa(m[i + 1]));
+        if (p2 > p && p2 > p1) { mp = mp2; p = p2; idx = i + 1; hdr = h2; }
+      }
+      var temNome = !!mp.nome;
+      if (!((temNome && (p >= 2 || mp.nome.ex)) || (!temNome && p >= 2))) continue;
+      var chave = p + (temNome ? 0.5 : 0);
+      if (!melhor || chave > melhor.chave) { var cx = colsDe(mp); melhor = { i: idx, mp: mp, p: p, chave: chave, hdr: hdr, col: cx.col, ext: cx.ext }; }
+    }
+    return melhor;
+  }
+
+  /* ---------- rótulos "ficha" (Nome: X) ---------- */
+  var ROT = {
+    nome: ['nome', 'nome completo', 'nome do funcionario', 'nome do empregado', 'nome do colaborador', 'funcionario', 'funcionaria', 'empregado', 'empregada', 'colaborador', 'colaboradora', 'servidor', 'trabalhador'],
+    cargo: ['cargo', 'funcao', 'ocupacao', 'descricao do cargo', 'atividade'],
+    grupo: ['setor', 'departamento', 'depto', 'lotacao', 'secao', 'area', 'centro de custo', 'filial', 'unidade'],
+    salario: ['salario', 'salario base', 'salario contratual', 'salario mensal', 'remuneracao', 'vencimento', 'ordenado'],
+    sexo: ['sexo', 'genero'],
+    nascimento: ['nascimento', 'data de nascimento', 'data nasc', 'dt nasc', 'dt nascimento', 'data nascimento'],
+    horario: ['horario', 'horario de trabalho', 'jornada de trabalho', 'expediente', 'turno'],
+    horas: ['horas semanais', 'carga horaria', 'jornada', 'horas', 'horas mensais'],
+    dem: ['demissao', 'data demissao', 'rescisao', 'desligamento'],
+    sit: ['situacao', 'status']
+  };
+  var ROT_MAPA = {}, ROT_ALT;
+  (function () {
+    var todos = [];
+    Object.keys(ROT).forEach(function (f) { ROT[f].forEach(function (l) { ROT_MAPA[l] = f; todos.push(l); }); });
+    todos.sort(function (a, b) { return b.length - a.length; });
+    ROT_ALT = todos.map(function (l) { return escRe(l).replace(/ /g, '\\s+'); }).join('|');
+  })();
+  function paresDe(texto) {
+    var t = txt(texto), f = fold(t);
+    var re = new RegExp('(^|[^a-z0-9])(' + ROT_ALT + ')\\s*:', 'g'), m, achados = [];
+    while ((m = re.exec(f))) {
+      achados.push({ campo: ROT_MAPA[m[2].replace(/\s+/g, ' ')], ini: m.index + m[0].length, rotIni: m.index + m[1].length });
+    }
+    return achados.map(function (a, i) {
+      var fim = i + 1 < achados.length ? achados[i + 1].rotIni : t.length;
+      return { campo: a.campo, valor: t.slice(a.ini, fim).replace(/[;|,]\s*$/, '').trim() };
+    });
+  }
+  function rotuloExato(s) { return ROT_MAPA[norm(s)] || null; }
+  var RE_GRUPO_LIN = /^(setor|departamento|depto|dpto|secao|lotacao|centro de custo|area|filial|unidade)\s*[:\-]?\s*(.+)$/;
+  function grupoLinha(t) {
+    t = txt(t);
+    var f = fold(t), m = RE_GRUPO_LIN.exec(f);
+    if (!m) return null;
+    var rest = t.slice(t.length - m[2].length).trim();
+    rest = limpaCodigo(rest).replace(/^[-–:]\s*/, '').trim();
+    if (!rest || !/[A-Za-zÀ-ÿ]/.test(rest)) return null;
+    // só aceita "Setor: X"/"Departamento 001 - X" (com dois-pontos, código ou hífen) para não confundir com cargos
+    if (!/[:\-–]|\d/.test(t.slice(0, t.length - m[2].length + 0) + t)) return null;
+    return rest;
+  }
+
+  /* ---------- núcleo: linhas de dados -> pessoas ---------- */
+  var RE_RUIDO = /^(pagina\b|pag\b|folha\b|emitido|emissao|impresso|data\/?hora|hora:|cnpj|c\.n\.p\.j|inscricao|sistema\b|relatorio|relacao de|assinatura|visto|_{3,}|-{3,}|={3,}|\*{3,}|total\b|subtotal|sub-total|sub total|empresa\b)/;
+  var RE_DESLIG = /demit|deslig|rescis|inativ/;
+
+  function preenche(p, campo, v) {
+    v = txt(v);
+    if (!v) return;
+    if (campo === 'cargo' && p.cargo == null) p.cargo = bonitoTexto(limpaCodigo(v)) || null;
+    else if (campo === 'grupo' && p.grupo == null) p.grupo = bonitoTexto(limpaCodigo(v)) || null;
+    else if (campo === 'salario' && p.salario == null) p.salario = salarioValido(dinheiro(v));
+    else if (campo === 'sexo' && p.mulher == null) p.mulher = sexo(v);
+    else if (campo === 'nascimento' && p.menor == null) p.menor = menorDeIdade(v);
+    else if (campo === 'horario' && p.turno == null) p.turno = turno(v);
+    else if (campo === 'horas' && p.horasSemanais == null) p.horasSemanais = horas(v);
+  }
+
+  function processa(m, ini, col, ext, o) {
+    o = o || {};
+    var minPal = o.minPal || 1, hdr = o.hdr || null;
+    var linhas = [], c = { ign: 0, deslig: 0, cand: 0, ok: 0, horista: 0 }, vistos = {}, grupoAtual = null, secDem = false, ultimaPessoa = -1;
+    var nomeCab = hdr && col.nome != null ? sem(hdr[col.nome]) : null;
+    var horasCab = null;
+    if (hdr && col.horas != null) {
+      var mh = /(?:^|[^\d])(\d{2,3})(?:[^\d]|$)/.exec(norm(hdr[col.horas]));
+      if (mh) horasCab = normHoras(+mh[1]);
+    }
+    var temGrupoCol = col.grupo != null;
+    for (var i = ini; i < m.length; i++) {
+      var r = m[i];
+      if (vazia(r)) continue;
+      var ne = r.filter(function (x) { return txt(x) !== ''; });
+      var texto = ne.map(txt).join('  ');
+      if (ne.length === 1) {
+        var g = grupoLinha(txt(ne[0]));
+        if (g != null) { grupoAtual = g; continue; }
+      }
+      var primeira = sem(ne[0]);
+      if (ne.length === 1) {
+        var tl = norm(ne[0]);
+        if (/^(funcionarios?|empregados?|colaboradores?|relacao de|lista de)?\s*(demitid|desligad|rescindid|inativ)/.test(tl) && tl.length < 60) { secDem = true; continue; }
+        if (secDem && /^(funcionarios?|empregados?|colaboradores?|relacao de|lista de)?\s*(ativ|em atividade)/.test(tl)) { secDem = false; continue; }
+      }
+      if (RE_RUIDO.test(primeira)) continue;
+      var nomeRaw = col.nome != null ? txt(r[col.nome]) : '';
+      if (ext.sobrenome != null && nomeRaw && txt(r[ext.sobrenome])) nomeRaw += ' ' + txt(r[ext.sobrenome]);
+      // registro em duas linhas: "Cargo: X  Salário: Y" logo abaixo da pessoa
+      var pares = paresDe(texto);
+      if (pares.length && linhas.length && (!nomeRaw || nomeRaw.indexOf(':') >= 0) && !pares.some(function (p) { return p.campo === 'nome'; })) {
+        pares.forEach(function (p) { preenche(linhas[linhas.length - 1], p.campo, p.valor); });
+        continue;
+      }
+      if (!nomeRaw) {
+        // continuação do registro de duas linhas (nome em cima; cargo/salário embaixo)
+        if (linhas.length && ultimaPessoa === i - 1 - (o.gap || 0) && !secDem) {
+          ['cargo', 'grupo', 'salario', 'sexo', 'nascimento', 'horario', 'horas'].forEach(function (f) { if (col[f] != null) preenche(linhas[linhas.length - 1], f, r[col[f]]); });
+          ultimaPessoa = i;
+        }
+        continue;
+      }
+      var nn = sem(nomeRaw);
+      if (nomeCab && nn === nomeCab) continue;
+      if (!o.explicito && pontos(mapa(r)) >= 3 && mapa(r).nome) continue;
+      nomeRaw = limpaCodigo(nomeRaw);
+      if (secDem) { if (nomeFrouxo(nomeRaw)) { c.deslig++; c.ok++; } continue; }
+      c.cand++;
+      if (!(o.frouxo ? nomeFrouxo(nomeRaw) : nomeValido(nomeRaw, minPal)) || (o.heur && RE_EMP.test(norm(nomeRaw)))) { c.ign++; continue; }
+
+      var dem = false;
+      if (ext.dem != null) {
+        var d = txt(r[ext.dem]);
+        if (d && !/^[-–0\/\s.:]+$/.test(d)) dem = true;
+      }
+      if (ext.sit != null && RE_DESLIG.test(sem(r[ext.sit]))) dem = true;
+      if (dem) { c.deslig++; c.ok++; continue; }
+
+      var cargo = col.cargo != null && txt(r[col.cargo]) ? (bonitoTexto(limpaCodigo(r[col.cargo])) || null) : null;
+      var chave = sem(bonito(nomeRaw)).replace(/\s+/g, ' ') + '|' + sem(cargo || '');
+      if (vistos[chave]) { c.ign++; c.ok++; continue; }
+      vistos[chave] = 1;
+
+      var hs = col.horas != null ? horas(r[col.horas]) : null;
+      if (hs == null && horasCab != null && col.horas != null && txt(r[col.horas]) === '') hs = horasCab;
+      var tn = null;
+      if (col.horario != null) {
+        tn = turno(r[col.horario]);
+        if (!tn && hs == null && /^\d+([.,]\d+)?\s*h?$/i.test(txt(r[col.horario]))) hs = horas(r[col.horario]);
+      }
+      if (!tn && col.horas != null && temposDe(r[col.horas]).length >= 2) { tn = turno(r[col.horas]); hs = null; }
+      if (!tn && ext.ent != null && ext.sai != null) {
+        var te = umTempo(r[ext.ent]), ts = umTempo(r[ext.sai]);
+        if (te != null && ts != null) {
+          var ti = ext.si != null ? umTempo(r[ext.si]) : null, tr = ext.ri != null ? umTempo(r[ext.ri]) : null;
+          tn = (ti != null && tr != null) ? montaTurno([te, ti, tr, ts]) : montaTurno([te, ts]);
+        }
+      }
+      var sal = null, horista = false;
+      if (col.salario != null) {
+        var rawS = txt(r[col.salario]);
+        if (/\/\s*h\b|\bpor hora\b|\bhora\b/i.test(rawS)) {
+          var taxa = dinheiro(rawS.replace(/\/\s*h\b.*$/i, '').replace(/por hora|hora/gi, ''));
+          var rawH = col.horas != null ? parseFloat(txt(r[col.horas]).replace(',', '.')) : NaN;
+          if (taxa && rawH > 60) { sal = salarioValido(Math.round(taxa * rawH * 100) / 100); c.conv = (c.conv || 0) + 1; }
+          else horista = true;
+        } else sal = salarioValido(dinheiro(r[col.salario]));
+      }
+      if (ext.tipo != null && /^h$|horista|hora/.test(sem(r[ext.tipo]))) { sal = null; horista = true; }
+      if (horista) c.horista++;
+      var grp = col.grupo != null && txt(r[col.grupo]) ? (bonitoTexto(limpaCodigo(r[col.grupo])) || null) : null;
+      if (!grp && !temGrupoCol && grupoAtual) grp = bonitoTexto(grupoAtual);
+      else if (!grp && grupoAtual) grp = bonitoTexto(grupoAtual);
+      var pessoa = {
+        nome: bonito(nomeRaw),
+        cargo: cargo,
+        grupo: grp,
+        salario: sal,
+        mulher: col.sexo != null ? sexo(r[col.sexo]) : null,
+        menor: col.nascimento != null ? menorDeIdade(r[col.nascimento]) : null,
+        horasSemanais: hs,
+        turno: tn
+      };
+      // rótulos embutidos na própria linha (ex.: "Cargo: X" em outra célula)
+      pares.forEach(function (p) { if (p.campo !== 'nome') preenche(pessoa, p.campo, p.valor); });
+      linhas.push(pessoa);
+      ultimaPessoa = i;
+      c.ok++;
+    }
+    return { linhas: linhas, c: c };
+  }
+
+  function finaliza(m, ini, col, ext, o, mp, explicito, extraAviso) {
+    o.explicito = explicito;
+    var r = processa(m, ini, col, ext, o), c = r.c, linhas = r.linhas, avisos = [];
+    if (extraAviso) avisos.push(extraAviso);
+    if (!linhas.length) {
+      return { linhas: [], avisos: ['Não encontrei os nomes neste arquivo'], mapa: mp, confianca: 'baixa' };
+    }
+    var L = lim();
+    if (linhas.length > L.funcionarios) { linhas = linhas.slice(0, L.funcionarios); avisos.push('Mais de ' + L.funcionarios + ' pessoas — importei as ' + L.funcionarios + ' primeiras'); }
+    linhas.forEach(function (p) {
+      p.nome = T(p.nome, L.nome);
+      p.cargo = p.cargo ? (T(p.cargo, L.texto) || null) : null;
+      p.grupo = p.grupo ? (T(p.grupo, L.texto) || null) : null;
+    });
+    linhas = linhas.filter(function (p) { return p.nome; });
+    if (c.conv) avisos.push('Salário por hora convertido para mensal — confira');
+    if (c.horista || (col.salario == null && ext.salhora != null)) avisos.push('Salário por hora — informe o mensal');
+    else if (col.salario == null) avisos.push('Salário não encontrado — preencha na tabela');
+    else {
+      var sem$ = linhas.filter(function (l) { return l.salario == null; }).length;
+      if (sem$) avisos.push(sem$ + ' sem salário — preencha na tabela');
+    }
+    if (c.deslig) avisos.push(c.deslig + ' ' + (c.deslig === 1 ? 'desligado ignorado' : 'desligados ignorados'));
+    if (c.ign) avisos.push(c.ign + ' ' + (c.ign === 1 ? 'linha ignorada' : 'linhas ignoradas'));
+    var ratio = c.cand ? c.ok / c.cand : 0;
+    return { linhas: linhas, avisos: avisos, mapa: mp, confianca: ratio < 0.6 ? 'baixa' : 'alta', _ratio: ratio };
+  }
+
+  /* ---------- heurística sem títulos ---------- */
+  function pareceMoeda(c) {
+    if (typeof c === 'number') return c !== Math.floor(c) && c >= 500;
+    var s = txt(c);
+    return /^(R\$\s*)?\d{1,3}(\.\d{3})*,\d{2}$/.test(s) || /^(R\$\s*)?\d+[.,]\d{2}$/.test(s) || /^R\$/.test(s);
+  }
+  function achaSalario(m, ini, excl) {
+    var nc = 0, i, j;
+    m.forEach(function (r) { if (r.length > nc) nc = r.length; });
+    var melhor = -1, melhorN = 0, fb = -1, fbN = 0;
+    for (j = 0; j < nc; j++) {
+      if (excl.indexOf(j) >= 0) continue;
+      var tot = 0, moeda = 0, inteiros = 0, vistos = {};
+      for (i = ini; i < m.length && i < ini + 500; i++) {
+        var c = m[i][j];
+        if (txt(c) === '') continue;
+        tot++;
+        var v = dinheiro(c);
+        if (v != null && v >= 500 && v <= 200000) {
+          if (pareceMoeda(c)) moeda++;
+          else if ((typeof c === 'number' || /^\d+$/.test(txt(c))) && v <= 30000) { inteiros++; vistos[v] = 1; }
+        }
+      }
+      if (moeda >= Math.max(1, tot * 0.5) && moeda > melhorN) { melhor = j; melhorN = moeda; }
+      if (inteiros >= Math.max(1, tot * 0.5) && Object.keys(vistos).length >= 2 && inteiros > fbN) { fb = j; fbN = inteiros; }
+    }
+    return melhor >= 0 ? melhor : fb;
+  }
+  var RE_EMP = /(^| )(ltda|me|epp|eireli|cnpj|cpf)( |$)|(^| )s a( |$)/;
+  function cheio(r) { var n = 0; for (var i = 0; i < r.length; i++) if (txt(r[i]) !== '') n++; return n; }
+  // "cara de nome de pessoa": texto alfabético, sem dígitos/data, sem LTDA/ME/CNPJ...
+  function nomeCara(c) {
+    if (typeof c !== 'string') return false;
+    var t = limpaCodigo(c);
+    if (!t || !nomeValido(t, 1) || RE_RUIDO.test(sem(t))) return false;
+    return !RE_EMP.test(norm(t));
+  }
+  // linhas de dados = 2+ células preenchidas (título/rodapé de célula única nunca contam)
+  function linhasDados(m, ini) {
+    var out = [];
+    for (var i = ini; i < m.length && out.length < 500; i++) if (cheio(m[i]) >= 2) out.push(m[i]);
+    return out;
+  }
+  function larguraDe(m) { var nc = 0; m.forEach(function (r) { if (r.length > nc) nc = r.length; }); return nc; }
+  function ehCodigo(c) { return /^\d{1,8}$/.test(txt(c)); }
+  function achaNome(m, ini, excl) {
+    var d = linhasDados(m, ini), nc = larguraDe(d), j, i, melhor = -1, melhorSc = -1;
+    for (j = 0; j < nc; j++) {
+      if (excl.indexOf(j) >= 0) continue;
+      var tot = 0, ok = 0, multi = 0, dist = {}, minus = 0;
+      for (i = 0; i < d.length; i++) {
+        var c = d[i][j];
+        if (txt(c) === '') continue;
+        tot++;
+        if (nomeCara(c)) {
+          ok++; dist[sem(c)] = 1;
+          if (/\s/.test(txt(c))) multi++;
+          if (txt(c) === txt(c).toLowerCase()) minus++;
+        }
+      }
+      if (!ok || ok < tot * 0.5) continue;
+      var sc = Object.keys(dist).length * 100 + multi * 10 + (minus === ok ? -5 : 0);
+      if (sc > melhorSc) { melhorSc = sc; melhor = j; }   // empate: a coluna mais à esquerda
+    }
+    return melhor;
+  }
+  function achaSalario(m, ini, excl) {
+    var d = linhasDados(m, ini), nc = larguraDe(d), i, j;
+    var melhor = -1, melhorN = 0, fb = -1, fbN = 0;
+    for (j = 0; j < nc; j++) {
+      if (excl.indexOf(j) >= 0) continue;
+      var tot = 0, moeda = 0, inteiros = 0, vistos = {}, vals = [];
+      for (i = 0; i < d.length; i++) {
+        var c = d[i][j];
+        if (txt(c) === '') continue;
+        tot++;
+        var v = dinheiro(c);
+        if (v != null && v >= 500 && v <= 200000) {
+          if (pareceMoeda(c)) moeda++;
+          else if ((typeof c === 'number' || /^[1-9]\d*$/.test(txt(c))) && v <= 30000) { inteiros++; vistos[v] = 1; vals.push(v); }
+        }
+      }
+      var nv = Object.keys(vistos).length, sequencial = false;
+      if (vals.length >= 3) {
+        var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+        sequencial = nv === vals.length && (mx - mn) <= vals.length * 3;   // 1001,1002,1003 = matrícula
+      }
+      if (moeda >= Math.max(1, tot * 0.5) && moeda > melhorN) { melhor = j; melhorN = moeda; }
+      if (!sequencial && inteiros >= Math.max(1, tot * 0.5) && nv >= 2 && inteiros > fbN) { fb = j; fbN = inteiros; }
+    }
+    return melhor >= 0 ? melhor : fb;
+  }
+  function heuristica(m) {
+    var nomeJ = achaNome(m, 0, []);
+    if (nomeJ < 0) return null;
+    var col = { nome: nomeJ }, usadas = [nomeJ], d = linhasDados(m, 0), nc = larguraDe(d), i, j;
+    var sj = achaSalario(m, 0, usadas);
+    if (sj >= 0) { col.salario = sj; usadas.push(sj); }
+    var candCargo = [];
+    for (j = 0; j < nc; j++) {
+      if (usadas.indexOf(j) >= 0) continue;
+      var tot = 0, sx = 0, dt = 0, hr = 0, al = 0, cod = 0, dist = {}, minus = 0;
+      for (i = 0; i < d.length; i++) {
+        var c2 = d[i][j];
+        if (txt(c2) === '') continue;
+        tot++;
+        var s = txt(c2);
+        if (ehCodigo(s)) cod++;
+        if (/^(f|m|feminino|masculino)$/i.test(sem(s))) sx++;
+        if (typeof c2 === 'string' && /^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}$|^\d{4}-\d{2}-\d{2}/.test(s)) dt++;
+        if (temposDe(s).length >= 2) hr++;
+        if (typeof c2 === 'string' && nomeCara(c2) && s.length > 2) { al++; dist[sem(s)] = 1; if (s === s.toLowerCase()) minus++; }
+      }
+      if (!tot || cod >= tot * 0.8) continue;   // coluna de códigos não é nada
+      if (col.sexo == null && sx >= tot * 0.8) { col.sexo = j; usadas.push(j); }
+      else if (col.nascimento == null && dt >= tot * 0.8) { col.nascimento = j; usadas.push(j); }
+      else if (col.horario == null && hr >= tot * 0.5) { col.horario = j; usadas.push(j); }
+      else if (al >= tot * 0.7) candCargo.push({ j: j, sc: (tot - Object.keys(dist).length) * 2 + minus });
+    }
+    var bc = null;
+    candCargo.forEach(function (c) { if (!bc || c.sc > bc.sc) bc = c; });
+    if (bc) col.cargo = bc.j;
+    return col;
+  }
+
+  /* ---------- modos de leitura ---------- */
+  function modoTabela(m) {
+    var h = achaCab(m), vazio = { linhas: [], avisos: ['Não encontrei os nomes neste arquivo'], mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa' };
+    var col, ext = {}, ini = 0, hdr = null, cab = -1, extra = null, semNomeTitulo = false;
+    if (h) {
+      col = h.col; ext = h.ext; ini = h.i + 1; cab = h.i; hdr = h.hdr;
+      var usadas = [];
+      Object.keys(col).forEach(function (f) { usadas.push(col[f]); });
+      Object.keys(ext).forEach(function (f) { usadas.push(ext[f]); });
+      if (col.nome == null) {
+        semNomeTitulo = true;
+        var nj = achaNome(m, ini, usadas);
+        if (nj < 0) { vazio.mapa = { cabecalho: cab, colunas: col }; return vazio; }
+        col.nome = nj; usadas.push(nj);
+      }
+      if (col.salario == null && ext.salhora == null) {
+        var sj = achaSalario(m, ini, usadas);
+        if (sj >= 0) col.salario = sj;
+      }
+    } else {
+      col = heuristica(m);
+      if (!col) return vazio;
+      extra = 'Não achei os títulos das colunas — confira os dados';
+    }
+    var mp = { cabecalho: cab, colunas: col };
+    var res = finaliza(m, ini, col, ext, { minPal: 1, hdr: hdr, frouxo: !!h && !semNomeTitulo, heur: !h }, mp, false, extra);
+    if (!h || semNomeTitulo) res.confianca = 'baixa';
+    return res;
+  }
+
+  function modoFicha(m) {
+    var recs = [], cur = null, grupoPend = null, i, j;
+    function novo() { cur = { _grupoHeranca: false }; if (grupoPend != null) cur.grupo = grupoPend; recs.push(cur); }
+    function add(campo, val) {
+      val = txt(val);
+      if (campo === 'nome') { novo(); cur.nome = val; return; }
+      if (campo === 'grupo') {
+        if (cur && cur.grupo == null) cur.grupo = val; else grupoPend = val;
+        return;
+      }
+      if (cur && cur[campo] == null) cur[campo] = val;
+    }
+    for (i = 0; i < m.length; i++) {
+      var r = m[i];
+      if (vazia(r)) continue;
+      for (j = 0; j < r.length; j++) {
+        var t = txt(r[j]);
+        if (!t) continue;
+        var pares = paresDe(t);
+        if (pares.length) {
+          pares.forEach(function (p) {
+            var v = p.valor;
+            if (v === '') {
+              for (var k = j + 1; k < r.length; k++) {
+                var tk = txt(r[k]);
+                if (tk !== '') { if (!paresDe(tk).length && !rotuloExato(tk)) v = tk; break; }
+              }
+            }
+            add(p.campo, v);
+          });
+        } else {
+          var campo = rotuloExato(t);
+          if (campo) {
+            for (var k2 = j + 1; k2 < r.length; k2++) {
+              var t2 = txt(r[k2]);
+              if (t2 !== '') { if (!paresDe(t2).length && !rotuloExato(t2)) add(campo, t2); break; }
+            }
+          }
+        }
+      }
+    }
+    var ordem = ['nome', 'cargo', 'grupo', 'salario', 'sexo', 'nascimento', 'horario', 'horas', 'sit', 'dem'];
+    var recsOk = recs.filter(function (x) { return x.nome; });
+    if (!recsOk.length) return { linhas: [], avisos: [], mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa' };
+    var m2 = recsOk.map(function (x) { return ordem.map(function (f) { return x[f] == null ? '' : x[f]; }); });
+    var col = {}, ext = {};
+    ordem.forEach(function (f, k) { if (CAMPOS_CONTA.indexOf(f) >= 0) col[f] = k; else ext[f] = k; });
+    var res = finaliza(m2, 0, col, ext, { minPal: 1 }, { cabecalho: -1, colunas: {} }, true, null);
+    if (res.linhas.length) res.confianca = 'alta';
+    return res;
+  }
+
+  function aplicaMapa(m, mp) {
+    var cab = typeof mp.cabecalho === 'number' ? mp.cabecalho : -1, col = {};
+    CAMPOS.forEach(function (c) {
+      var v = mp.colunas && mp.colunas[c.id];
+      if (typeof v === 'number' && v >= 0) col[c.id] = v;
+    });
+    var saida = { cabecalho: cab, colunas: col };
+    if (col.nome == null) return { linhas: [], avisos: ['Escolha qual coluna é o nome'], mapa: saida, confianca: 'baixa' };
+    var ext = {};
+    if (cab >= 0 && m[cab]) {
+      var det = colsDe(mapa(m[cab])).ext, usadas = Object.keys(col).map(function (k) { return col[k]; });
+      Object.keys(det).forEach(function (f) { if (usadas.indexOf(det[f]) < 0) ext[f] = det[f]; });
+    }
+    var res = finaliza(m, cab + 1, col, ext, { minPal: 1, hdr: cab >= 0 ? m[cab] : null, frouxo: true }, saida, true, null);
+    return res;
+  }
+
+  function limpaSaida(r) { delete r._ratio; return r; }
+  function tabela(matriz, mapaExp) {
+    var m = limita((matriz || []).filter(Array.isArray)).m;
+    if (mapaExp && typeof mapaExp === 'object') return limpaSaida(aplicaMapa(m, mapaExp));
+    var a = modoTabela(m), b = modoFicha(m);
+    var aRotulos = a.linhas.some(function (l) { return rotuloExato(l.nome); });   // "Cargo", "Salário" lidos como nomes = é ficha
+    var na = aRotulos ? 0 : a.linhas.length;
+    var r = (b.linhas.length > na || (b.linhas.length > 0 && a.confianca === 'baixa' && b.linhas.length >= na)) ? b : a;
+    // uma pessoa por coluna (rótulos na 1ª coluna): vira de lado e lê como tabela
+    if (r.linhas.length < 2 && m.length >= 2 && m.length <= 40) {
+      var vis = {}; m.forEach(function (l) { var rr = rotuloExato(l[0]); if (rr) vis[rr] = 1; });
+      var rot = Object.keys(vis).length;
+      if (rot >= 2 && m.some(function (l) { return rotuloExato(l[0]) === 'nome'; })) {
+        var nc = 0; m.forEach(function (l) { if (l.length > nc) nc = l.length; });
+        var tr = [];
+        for (var j = 0; j < nc; j++) tr.push(m.map(function (l) { return l[j] == null ? '' : l[j]; }));
+        var t2 = modoTabela(tr);
+        if (t2.linhas.length > r.linhas.length) r = t2;
+      }
+    }
+    if (!r.linhas.length) {
+      var uns = m.filter(function (l) { return !vazia(l); });
+      var bons = uns.filter(function (l) { var ne = l.filter(function (x) { return txt(x) !== ''; }); return ne.length === 1 && nomeValido(limpaCodigo(ne[0]), 2) && !RE_RUIDO.test(sem(ne[0])); });
+      if (bons.length >= 2 && bons.length >= uns.length * 0.6) {
+        var j0 = 0; while (j0 < bons[0].length && txt(bons[0][j0]) === '') j0++;
+        var r3 = aplicaMapa(m, { cabecalho: -1, colunas: { nome: j0 } });
+        if (r3.linhas.length) { r3.confianca = 'baixa'; r3.avisos.unshift('Só encontrei os nomes — preencha o resto na tabela'); r = r3; }
+      }
+    }
+    return limpaSaida(r);
+  }
+
+  /* ---------- CSV / texto ---------- */
+  function detectaSep(t) {
+    var linhas = t.split(/\r\n|\n|\r/).filter(function (l) { return l.trim() !== ''; }).slice(0, 60);
+    if (!linhas.length) return ';';
+    var seps = [';', '\t', '|', ','], freq = {};
+    seps.forEach(function (s) { freq[s] = {}; });
+    linhas.forEach(function (l) {
+      var q = false, c = { ';': 0, '\t': 0, '|': 0, ',': 0 };
+      for (var i = 0; i < l.length; i++) {
+        var ch = l[i];
+        if (ch === '"') q = !q;
+        else if (!q && c[ch] != null) c[ch]++;
+      }
+      seps.forEach(function (s) { if (c[s] > 0) freq[s][c[s]] = (freq[s][c[s]] || 0) + 1; });
+    });
+    var best = null, bestF = 0, bestS = 0;
+    seps.forEach(function (s) {
+      var f = 0, sc = 0;
+      Object.keys(freq[s]).forEach(function (k) { var v = freq[s][k] * (+k); if (v > sc) { sc = v; f = freq[s][k]; } });
+      if (sc > bestS) { bestS = sc; bestF = f; best = s; }
+    });
+    if (best === null || (bestF < 2 && linhas.length > 2)) return null;
+    if (best === ',') {   // vírgula decimal em relatório de colunas alinhadas não é separador
+      var larg = linhas.filter(function (l) { return /\S(\t|\s{2,})\S/.test(l); }).length;
+      if (larg > bestF) return null;
+    }
+    return best;
+  }
+  function parseCsv(t, sep) {
+    t = String(t).replace(/^﻿/, '');
+    if (sep === undefined) sep = detectaSep(t);
+    if (sep === null) {   // colunas alinhadas por 2+ espaços (ou TAB)
+      return t.split(/\r\n|\n|\r/).map(function (l) { return l.replace(/\s+$/, '').split(/\t|\s{2,}/).map(function (c) { return c.trim(); }); })
+        .filter(function (r) { return r.some(function (c) { return c !== ''; }); });
+    }
+    var rows = [], row = [], cur = '', q = false, i = 0, n = t.length;
+    while (i < n) {
+      var ch = t[i];
+      if (q) {
+        if (ch === '"') {
+          if (t[i + 1] === '"') { cur += '"'; i += 2; continue; }
+          q = false; i++; continue;
+        }
+        cur += ch; i++; continue;
+      }
+      if (ch === '"' && cur.trim() === '') { q = true; cur = ''; i++; continue; }
+      if (ch === sep) { row.push(cur); cur = ''; i++; continue; }
+      if (ch === '\r') { if (t[i + 1] !== '\n') { row.push(cur); rows.push(row); row = []; cur = ''; } i++; continue; }
+      if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; i++; continue; }
+      cur += ch; i++;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.map(function (r) { return r.map(function (c) { return c.trim(); }); });
+  }
+
+  /* ---------- limites duros ---------- */
+  function limita(m) {
+    var L = lim(), cortou = false, out = [];
+    for (var i = 0; i < m.length; i++) {
+      if (i >= L.linhas) { cortou = true; break; }
+      var r = m[i];
+      if (!Array.isArray(r)) continue;
+      var n = r.length;
+      if (n > L.colunas) { n = L.colunas; cortou = true; }
+      var nr = new Array(n);
+      for (var j = 0; j < n; j++) {
+        var v = r[j];
+        if (typeof v === 'string' && v.length > MAX_CEL) { v = v.slice(0, MAX_CEL); cortou = true; }
+        nr[j] = v;
+      }
+      out.push(nr);
+    }
+    return { m: out, cortou: cortou };
+  }
+
+  /* ---------- bruto (matriz de exibição) ---------- */
+  function paraBruto(m) {
+    var out = [], larg = 0, i;
+    for (i = 0; i < m.length && i < MAX_LINHAS_BRUTO; i++) {
+      var r = m[i].map(function (c) { return T(c, 120); });
+      out.push(r);
+      if (r.length > larg) larg = r.length;
+    }
+    while (out.length && out[out.length - 1].every(function (c) { return c === ''; })) out.pop();
+    out.forEach(function (r) { while (r.length < larg) r.push(''); });
+    return out;
+  }
+  function resultado(abas, escolhida) {
+    // abas: [{ nome, matriz, res }]; escolhe a que rende mais pessoas
+    var melhor = 0;
+    var visiveis = abas.some(function (a) { return !a.oculta && a.res.linhas.length > 0; });
+    abas.forEach(function (a, i) {
+      if (visiveis && a.oculta) return;
+      if (visiveis && abas[melhor].oculta) melhor = i;
+      if (a.res.linhas.length > abas[melhor].res.linhas.length) melhor = i;
+    });
+    if (escolhida != null) melhor = escolhida;
+    var r = abas[melhor].res;
+    return {
+      linhas: r.linhas, avisos: r.avisos, mapa: r.mapa, confianca: r.confianca,
+      bruto: {
+        abas: abas.map(function (a) { return { nome: a.nome, matriz: a.bruta }; }),
+        aba: melhor, mapa: r.mapa, confianca: r.confianca
+      }
+    };
+  }
+  function abaDe(nome, matriz) {
+    var lm = limita(matriz), res = tabela(lm.m);
+    if (lm.cortou) res.avisos.push('Arquivo muito grande — li só o começo');
+    return { nome: T(nome, 60), bruta: paraBruto(lm.m), res: res };
+  }
+  function texto(s, nomeArquivo) {
+    return resultado([abaDe('Planilha', parseCsv(s))]);
+  }
+
+  /* ---------- decodificação e detecção do tipo ---------- */
+  function lerBuffer(file) {
+    if (file.arrayBuffer) return file.arrayBuffer();
+    return new Promise(function (ok, err) {
+      var fr = new FileReader();
+      fr.onload = function () { ok(fr.result); };
+      fr.onerror = function () { err(new Error('Não consegui ler o arquivo')); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+  function decodifica(buf) {
+    var b = new Uint8Array(buf);
+    if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b.subarray(2));
+    if (b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b.subarray(2));
+    if (b.length >= 4 && b[1] === 0 && b[3] === 0 && b[0] !== 0) return new TextDecoder('utf-16le').decode(b);
+    var t = new TextDecoder('utf-8').decode(b);
+    if (t.indexOf('�') >= 0) {
+      try { t = new TextDecoder('windows-1252').decode(b); } catch (e) { /* mantém */ }
+    }
+    return t;
+  }
+  // confere o esqueleto do zip/OLE antes de entregar à biblioteca (arquivo estragado pode travar o leitor)
+  function estruturaRuim(buf, tipo) {
+    var b = new Uint8Array(buf), msg = 'Arquivo corrompido — salve de novo como Excel (.xlsx) ou CSV';
+    if (tipo === 'ole') {
+      if (b.length < 512 || b[28] !== 0xFE || b[29] !== 0xFF || (b[30] !== 9 && b[30] !== 12)) return msg;
+      return null;
+    }
+    var fim = Math.max(0, b.length - 65557), eocd = -1;
+    for (var i = b.length - 22; i >= fim; i--) {
+      if (b[i] === 0x50 && b[i + 1] === 0x4B && b[i + 2] === 5 && b[i + 3] === 6) { eocd = i; break; }
+    }
+    if (eocd < 0) return msg;
+    var dv = new DataView(buf), n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true);
+    if (n < 1 || off + 46 > b.length || dv.getUint32(off, true) !== 0x02014b50) return msg;
+    return null;
+  }
+  function tipoPeloConteudo(buf) {
+    var b = new Uint8Array(buf.slice(0, 16));
+    function ini(a) { for (var i = 0; i < a.length; i++) if (b[i] !== a[i]) return false; return true; }
+    if (ini([0x25, 0x50, 0x44, 0x46])) return 'pdf';
+    if (ini([0x50, 0x4B, 0x03, 0x04]) || ini([0x50, 0x4B, 0x05, 0x06])) return 'zip';
+    if (ini([0xD0, 0xCF, 0x11, 0xE0])) return 'ole';
+    if (ini([0x89, 0x50, 0x4E, 0x47]) || ini([0xFF, 0xD8, 0xFF]) || ini([0x47, 0x49, 0x46, 0x38]) || ini([0x42, 0x4D]) && b.length > 10 && b[6] === 0) return 'imagem';
+    if (ini([0x52, 0x49, 0x46, 0x46]) && b[8] === 0x57) return 'imagem';
+    return 'texto';
+  }
+
+  /* ---------- HTML / XML 2003 sem biblioteca ---------- */
+  function htmlAbas(t) {
+    var doc = new DOMParser().parseFromString(t, 'text/html'), abas = [];
+    var tabs = doc.querySelectorAll('table');
+    for (var k = 0; k < tabs.length; k++) {
+      var mat = [], trs = tabs[k].rows;
+      for (var i = 0; i < trs.length; i++) {
+        var row = [], cs = trs[i].cells;
+        for (var j = 0; j < cs.length; j++) {
+          row.push((cs[j].textContent || '').replace(/\s+/g, ' ').trim());
+          var span = parseInt(cs[j].getAttribute('colspan'), 10) || 1;
+          for (var s = 1; s < span; s++) row.push('');
+        }
+        mat.push(row);
+      }
+      if (mat.length >= 2) abas.push({ nome: 'Tabela ' + (k + 1), matriz: mat });
+    }
+    if (!abas.length) {
+      var linhas = (doc.body ? doc.body.textContent : t).split(/\r?\n/);
+      abas.push({ nome: 'Texto', matriz: parseCsv(linhas.join('\n')) });
+    }
+    return abas;
+  }
+  function xmlAbas(t) {
+    var doc = new DOMParser().parseFromString(t, 'text/xml'), abas = [];
+    var ws = doc.getElementsByTagNameNS('*', 'Worksheet');
+    function idx(el) {
+      for (var i = 0; i < el.attributes.length; i++) if (/(^|:)Index$/.test(el.attributes[i].name)) return parseInt(el.attributes[i].value, 10);
+      return null;
+    }
+    for (var w = 0; w < ws.length; w++) {
+      var rows = ws[w].getElementsByTagNameNS('*', 'Row'), mat = [];
+      for (var i = 0; i < rows.length; i++) {
+        var cells = rows[i].getElementsByTagNameNS('*', 'Cell'), row = [], pos = 0;
+        for (var j = 0; j < cells.length; j++) {
+          var ix = idx(cells[j]);
+          if (ix) while (pos < ix - 1) { row.push(''); pos++; }
+          var d = cells[j].getElementsByTagNameNS('*', 'Data')[0];
+          row.push(d ? (d.textContent || '').trim() : '');
+          pos++;
+        }
+        mat.push(row);
+      }
+      if (mat.length) abas.push({ nome: ws[w].getAttribute('ss:Name') || ws[w].getAttribute('Name') || 'Planilha ' + (w + 1), matriz: mat });
+    }
+    return abas;
+  }
+
+  /* ---------- Excel (SheetJS) ---------- */
+  function numBr(v) {
+    if (v === Math.floor(v)) return String(v);
+    var r = Math.round(v * 100) / 100, s;
+    if (Math.abs(r - v) < 1e-9) {
+      s = r.toFixed(2).split('.');
+      s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      return s.join(',');
+    }
+    return String(v).replace('.', ',');
+  }
+  function p2(n) { return ('0' + n).slice(-2); }
+  function textoCelula(X, cell) {
+    if (cell == null) return '';
+    var v = cell.v;
+    if (v == null) return '';
+    if (cell.t === 'e') return '';
+    if (cell.t === 'd' && v instanceof Date) return p2(v.getDate()) + '/' + p2(v.getMonth() + 1) + '/' + v.getFullYear();
+    if (cell.t === 'n') {
+      if (cell.z && X.SSF && X.SSF.is_date && X.SSF.is_date(cell.z)) {
+        var d = X.SSF.parse_date_code(v);
+        if (d) {
+          if (v < 1) return p2(d.H) + ':' + p2(d.M);
+          return p2(d.d) + '/' + p2(d.m) + '/' + d.y;
+        }
+      }
+      return numBr(v);
+    }
+    return String(v).slice(0, MAX_CEL).replace(/[ ]/g, ' ').trim();
+  }
+  function abaParaMatriz(X, ws) {
+    var ref = ws['!ref'];
+    if (!ref) return [];
+    var rg = X.utils.decode_range(ref), out = [], r, c;
+    var fim = Math.min(rg.e.r, rg.s.r + lim().linhas - 1), ultC = Math.min(rg.e.c, rg.s.c + lim().colunas - 1);
+    for (r = rg.s.r; r <= fim; r++) {
+      var row = [];
+      for (c = rg.s.c; c <= ultC; c++) row.push(textoCelula(X, ws[X.utils.encode_cell({ r: r, c: c })]));
+      out.push(row);
+    }
+    (ws['!merges'] || []).forEach(function (mg) {
+      if (mg.s.c !== mg.e.c || mg.e.r <= mg.s.r) return;   // só mesclagem vertical
+      var src = out[mg.s.r - rg.s.r];
+      if (!src) return;
+      var v = src[mg.s.c - rg.s.c];
+      for (var rr = mg.s.r + 1; rr <= mg.e.r; rr++) {
+        var lin = out[rr - rg.s.r];
+        if (lin) lin[mg.s.c - rg.s.c] = v;
+      }
+    });
+    return out;
+  }
+  function mensagemExcel(e) {
+    var s = String(e && e.message || e);
+    if (/password-protected|is encrypted|encrypted/i.test(s)) return 'Arquivo protegido por senha';
+    return 'Não consegui ler este arquivo — salve como Excel (.xlsx) ou CSV e tente de novo';
+  }
+  function leExcel(buf) {
+    return carregar('xlsx').then(function () {
+      var X = window.XLSX;
+      if (!X) throw new Error('Não consegui carregar o leitor deste tipo de arquivo');
+      var wb;
+      try {
+        wb = X.read(new Uint8Array(buf), {
+          type: 'array', cellDates: false, cellNF: true, cellFormula: false, cellHTML: false, cellStyles: false,
+          bookVBA: false, WTF: false, sheetRows: lim().linhas + 1
+        });
+      } catch (e) { throw new Error(mensagemExcel(e)); }
+      var abas = [];
+      wb.SheetNames.slice(0, 30).forEach(function (nome) {
+        var m = abaParaMatriz(X, wb.Sheets[nome]);
+        if (m.some(function (r) { return !vazia(r); })) {
+          var ab = abaDe(nome, m), vs = wb.Workbook && wb.Workbook.Sheets;
+          var idx = wb.SheetNames.indexOf(nome);
+          if (vs && vs[idx] && vs[idx].Hidden) ab.oculta = true;
+          abas.push(ab);
+        }
+      });
+      if (!abas.length) throw new Error('Arquivo vazio');
+      return resultado(abas);
+    });
+  }
+
+  /* ---------- PDF ---------- */
+  var RE_MOEDA_PDF = /^(R\$\s*)?\d{1,3}(\.\d{3})*,\d{2}$/;
+  function pdfLinhas(pagina) {
+    var it = pagina.filter(function (i) { return i && i.s != null && String(i.s).trim() !== ''; })
+      .sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); });
+    var grupos = [], cur = null;
+    it.forEach(function (i) {
+      if (cur && Math.abs(cur.y - i.y) <= 3) cur.itens.push(i);
+      else { cur = { y: i.y, itens: [i] }; grupos.push(cur); }
+    });
+    return grupos.map(function (g) {
+      g.itens.sort(function (a, b) { return a.x - b.x; });
+      var cels = [];
+      g.itens.forEach(function (i) {
+        var s = String(i.s).trim(), fim = i.x + (i.w || s.length * 5);
+        var ult = cels[cels.length - 1];
+        var colado = ult && i.x - ult.fim > 1 && (RE_MOEDA_PDF.test(s) !== RE_MOEDA_PDF.test(ult.s));
+        if (ult && i.x - ult.fim <= 7 && !colado) {
+          ult.s += (i.x - ult.fim > 0.5 ? ' ' : '') + s;
+          ult.fim = Math.max(ult.fim, fim);
+        } else cels.push({ s: s, x: i.x, fim: fim, y: i.y });
+      });
+      return { y: g.y, cels: cels };
+    });
+  }
+  function mediana(v, padrao) {
+    if (!v.length) return padrao;
+    v = v.slice().sort(function (a, b) { return a - b; });
+    return v[Math.floor(v.length / 2)];
+  }
+  var RE_NUMERICO = /^[\d.,\/:\-\sR$%]+$/;
+  var RE_RODAPE = /^(pagina|pag\b|folha)/;
+  // lê as colunas pelo cabeçalho (que pode ter títulos em 2 linhas) e junta células quebradas em registros
+  function pdfComCabecalho(pgs, hp, h) {
+    var L = pgs[hp], hy = L[h.i].y, BANDA = 9, i, j;
+    var banda = [];
+    L.forEach(function (l) { l.cels.forEach(function (c) { if (Math.abs(c.y - hy) <= BANDA) banda.push(c); }); });
+    banda.sort(function (a, b) { return a.x - b.x; });
+    var cols = [];
+    banda.forEach(function (c) {
+      for (var k = 0; k < cols.length; k++) {
+        var g = cols[k], ov = Math.min(g.fim, c.fim) - Math.max(g.ini, c.x), mn = Math.min(g.fim - g.ini, c.fim - c.x);
+        if (ov > 0.5 * mn || Math.abs(g.ini - c.x) <= 3) { g.cels.push(c); g.ini = Math.min(g.ini, c.x); g.fim = Math.max(g.fim, c.fim); return; }
+      }
+      cols.push({ ini: c.x, fim: c.fim, cels: [c] });
+    });
+    cols.sort(function (a, b) { return a.ini - b.ini; });
+    var titulos = cols.map(function (g) {
+      return g.cels.sort(function (a, b) { return b.y - a.y; }).map(function (c) { return c.s; }).join(' ');
+    });
+    function colDe(c) {
+      var r = 0;
+      for (var k = 0; k < cols.length; k++) if (cols[k].ini <= c.x + 6) r = k;
+      return r;
+    }
+    var mpT = mapa(titulos);
+
+    var dados = [];
+    pgs.forEach(function (lin, p) {
+      var corte = null;
+      if (p === hp) corte = hy - BANDA;
+      else {
+        for (var q = 0; q < lin.length; q++) {
+          var mp = mapa(lin[q].cels.map(function (c) { return c.s; }));
+          if (mp.nome && pontos(mp) >= 3) { corte = lin[q].y - BANDA; break; }
+        }
+      }
+      var cs = [];
+      lin.forEach(function (l) {
+        if (!l.cels.length || /^(sub\s*-?\s*)?total\b/.test(sem(l.cels[0].s))) return;
+        l.cels.forEach(function (c) {
+          if (corte != null && c.y > corte) return;
+          if (RE_RODAPE.test(sem(c.s))) return;
+          c.col = colDe(c);
+          cs.push(c);
+        });
+      });
+      dados.push(cs);
+    });
+
+    var melhor = -1, melhorN = 0;
+    for (j = 0; j < cols.length; j++) {
+      var n = 0, num = 0;
+      dados.forEach(function (cs) { cs.forEach(function (c) { if (c.col === j) { n++; if (RE_NUMERICO.test(c.s)) num++; } }); });
+      if (n >= 1 && num >= n * 0.9) {
+        var pref = mpT.salario && mpT.salario.col === j ? 0.5 : 0;
+        if (n + pref > melhorN) { melhor = j; melhorN = n + pref; }
+      }
+    }
+    var vazioRow = function () { return cols.map(function () { return ''; }); };
+    var rows = [];
+    function junta(row, cs) {
+      cs.sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); }).forEach(function (c) {
+        row[c.col] = row[c.col] ? row[c.col] + ' ' + c.s : c.s;
+      });
+    }
+    if (melhor >= 0) {
+      dados.forEach(function (cs) {
+        var anc = cs.filter(function (c) { return c.col === melhor; }).sort(function (a, b) { return b.y - a.y; });
+        if (!anc.length) return;
+        var difs = [];
+        for (i = 1; i < anc.length; i++) difs.push(anc[i - 1].y - anc[i].y);
+        var lim = 0.75 * mediana(difs, 30);
+        var grupos = anc.map(function () { return []; });
+        cs.forEach(function (c) {
+          var bi = 0, bd = Infinity;
+          anc.forEach(function (a, k) { var d = Math.abs(a.y - c.y); if (d < bd) { bd = d; bi = k; } });
+          if (bd <= lim) grupos[bi].push(c);
+        });
+        grupos.forEach(function (g) { var r = vazioRow(); junta(r, g); rows.push(r); });
+      });
+    } else {
+      var textoCols = [];
+      ['nome', 'cargo', 'grupo'].forEach(function (f) { if (mpT[f]) textoCols.push(mpT[f].col); });
+      dados.forEach(function (cs) {
+        var linhas = [];
+        cs.sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); }).forEach(function (c) {
+          var u = linhas[linhas.length - 1];
+          if (u && Math.abs(u.y - c.y) <= 3) u.cs.push(c); else linhas.push({ y: c.y, cs: [c] });
+        });
+        linhas.forEach(function (l) {
+          var cont = rows.length > 0 && l.cs.every(function (c) { return textoCols.indexOf(c.col) >= 0 && !/\d/.test(c.s); });
+          if (cont) junta(rows[rows.length - 1], l.cs);
+          else { var r = vazioRow(); junta(r, l.cs); rows.push(r); }
+        });
+      });
+    }
+    return [titulos].concat(rows);
+  }
+  // devolve matrizes candidatas reconstruídas do PDF
+  function pdfMatrizes(paginas) {
+    var pgs = paginas.map(pdfLinhas), linhas = [], hp = -1, h = null;
+    pgs.forEach(function (l) { linhas = linhas.concat(l); });
+    for (var p = 0; p < pgs.length && !h; p++) {
+      var hh = achaCab(pgs[p].map(function (l) { return l.cels.map(function (c) { return c.s; }); }));
+      if (hh && hh.col.nome != null) { h = hh; hp = p; }
+    }
+    if (h) return [pdfComCabecalho(pgs, hp, h)];
+    var rows = [['Nome', 'Salário']];
+    linhas.forEach(function (l) {
+      var nome = '', sal = '';
+      l.cels.forEach(function (c) {
+        if (nomeValido(limpaCodigo(c.s), 2) && c.s.length > nome.length) nome = limpaCodigo(c.s);
+        if (RE_MOEDA_PDF.test(c.s)) sal = c.s;
+      });
+      if (nome) rows.push([nome, sal]);
+    });
+    var cels = linhas.map(function (l) { return l.cels.map(function (c) { return c.s; }); });
+    return [rows.length > 1 ? rows : [], cels];
+  }
+  // texto colado pelo leitor de PDF: 'VENDEDORA1.850,00' vira dois trechos
+  function separaColados(paginas) {
+    var re = new RegExp('^(.*[' + LET + '])(\\d{1,3}(?:\\.\\d{3})*,\\d{2})$');
+    return paginas.map(function (pg) {
+      var out = [];
+      pg.forEach(function (i) {
+        var t = String(i && i.s != null ? i.s : ''), m = re.exec(t.trim());
+        if (m && i.w > 0 && m[1].trim().length >= 2) {
+          var f = m[1].length / t.trim().length;
+          out.push({ s: m[1], x: i.x, y: i.y, w: i.w * f });
+          out.push({ s: m[2], x: i.x + i.w * f, y: i.y, w: i.w * (1 - f) });
+        } else out.push(i);
+      });
+      return out;
+    });
+  }
+  function tabelaPdf(paginas) {
+    paginas = separaColados(paginas);
+    var total = 0;
+    paginas.forEach(function (p) { p.forEach(function (i) { total += String(i.s || '').trim().length; }); });
+    if (total < 20) {
+      return { linhas: [], avisos: ['PDF sem texto: exporte em Excel ou digite a lista'], mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa',
+        bruto: { abas: [{ nome: 'PDF', matriz: [] }], aba: 0, mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa' } };
+    }
+    var cands = pdfMatrizes(paginas), melhor = null;
+    cands.forEach(function (c) {
+      if (!c.length) return;
+      var a = abaDe('PDF', c);
+      if (!melhor || a.res.linhas.length > melhor.res.linhas.length) melhor = a;
+    });
+    if (!melhor) melhor = abaDe('PDF', cands[cands.length - 1] || []);
+    var res = resultado([melhor]);
+    res.avisos.unshift('PDF lido de forma aproximada — confira os dados');
+    return res;
+  }
+  function lePdf(buf) {
+    var lib;
+    return carregar('pdf').then(function () {
+      lib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+      if (!lib) throw new Error('Não consegui carregar o leitor deste tipo de arquivo');
+      lib.GlobalWorkerOptions.workerSrc = LIB.pdfw;
+      // em file:// o navegador bloqueia Worker: carrega o worker por <script> e o pdf.js roda no "fake worker"
+      return (location.protocol === 'file:' ? carregar('pdfw') : Promise.resolve()).then(function () { return lib.getDocument({
+        data: new Uint8Array(buf), isEvalSupported: false, enableXfa: false, disableAutoFetch: true,
+        disableStream: true, disableFontFace: true, stopAtErrors: false
+      }).promise; });
+    }).then(function (pdf) {
+      var paginas = [], p = Promise.resolve();
+      var nPag = Math.min(pdf.numPages, 200);
+      for (var n = 1; n <= nPag; n++) {
+        (function (n) {
+          p = p.then(function () { return pdf.getPage(n); }).then(function (pg) { return pg.getTextContent(); }).then(function (tc) {
+            paginas.push(tc.items.map(function (i) {
+              return { s: i.str, x: i.transform[4], y: i.transform[5], w: i.width };
+            }));
+          });
+        })(n);
+      }
+      return p.then(function () {
+        var r = tabelaPdf(paginas);
+        if (pdf.numPages > 200) r.avisos.push('Arquivo muito grande — li só o começo');
+        return r;
+      });
+    }, function (e) {
+      if (e && (e.name === 'PasswordException' || /password/i.test(e.message || ''))) throw new Error('Arquivo protegido por senha');
+      throw e;
+    });
+  }
+
+  /* ---------- API pública ---------- */
+  function arquivo(file) {
+    var L = lim();
+    if (!file || !file.size) return Promise.reject(new Error('Arquivo vazio'));
+    if (file.size > L.arquivoMB * 1024 * 1024) return Promise.reject(new Error('Arquivo grande demais (máx. ' + L.arquivoMB + ' MB)'));
+    var timer, limite = new Promise(function (_, rej) {
+      timer = setTimeout(function () { rej(new Error('Não consegui ler este arquivo')); }, CFG.espera);
+    });
+    var trabalho = lerBuffer(file).then(function (buf) {
+      if (!buf || !buf.byteLength) throw new Error('Arquivo vazio');
+      var tipo = tipoPeloConteudo(buf);
+      if (tipo === 'imagem') throw new Error('Isto é uma imagem — envie Excel, CSV ou PDF');
+      if (tipo === 'pdf') return lePdf(buf);
+      if (tipo === 'zip' || tipo === 'ole') {
+        var bad = estruturaRuim(buf, tipo);
+        if (bad) throw new Error(bad);
+        return leExcel(buf);
+      }
+      var t = decodifica(buf), ini = t.replace(/^\uFEFF/, '').trimStart();
+      if (ini.charAt(0) === '<') {
+        if (/<\?xml|<Workbook/i.test(ini.slice(0, 400)) && /<Worksheet|<ss:Worksheet/i.test(t)) {
+          var ax = xmlAbas(t).map(function (a) { return abaDe(a.nome, a.matriz); });
+          if (ax.length) return resultado(ax);
+        }
+        if (/<table/i.test(t)) return resultado(htmlAbas(t).map(function (a) { return abaDe(a.nome, a.matriz); }));
+      }
+      if (/\u0000/.test(t.slice(0, 2000))) throw new Error('Não consegui ler este arquivo — envie Excel, CSV ou PDF');
+      return texto(t, file.name);
+    });
+    return Promise.race([trabalho, limite]).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  function modelo() {
+    var a = document.createElement('a');
+    a.href = 'modelo/modelo-equipe.xlsx';
+    a.download = 'modelo-equipe.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { a.remove(); }, 1000);
+  }
+
+  E.importar = {
+    arquivo: arquivo,
+    texto: texto,
+    tabela: tabela,
+    modelo: modelo,
+    campos: CAMPOS,
+    _cfg: CFG,
+    _csv: parseCsv,
+    _pdfItens: tabelaPdf,
+    _html: function (t) { return resultado(htmlAbas(t).map(function (a) { return abaDe(a.nome, a.matriz); })); }
+  };
+})();

@@ -1,0 +1,10 @@
+EMPRESA EXEMPLO LTDA                              PAG 1
+RELACAO DE EMPREGADOS
+
+NOME                       CARGO            SALARIO
+-------------------------- ---------------- ----------
+MARIA DA SILVA             VENDEDORA        1.850,00
+JOAO PEREIRA               CAIXA            1.700,50
+ANA LIMA                   GERENTE          3.200,00
+-------------------------- ---------------- ----------
+TOTAL                                       6.750,50

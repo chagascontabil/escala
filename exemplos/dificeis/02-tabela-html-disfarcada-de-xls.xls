@@ -1,0 +1,6 @@
+<html><head><meta charset="utf-8"></head><body><h3>Funcionários - Loja Centro</h3>
+<table border="1"><tr><th>Nome</th><th>Cargo</th><th>Salário Base</th><th>Total Proventos</th><th>Descontos</th><th>Líquido</th><th>Sexo</th><th>Nascimento</th></tr>
+<tr><td>CARLOS EDUARDO SANTOS</td><td>GERENTE</td><td>3.200,00</td><td>3.500,00</td><td>400,00</td><td>3.100,00</td><td>M</td><td>12/04/1985</td></tr>
+<tr><td>BEATRIZ ROCHA</td><td>VENDEDORA</td><td>1.518,00</td><td>1.700,00</td><td>150,00</td><td>1.550,00</td><td>Feminino</td><td>14/03/2010</td></tr>
+<tr><td>LUÍZA ÂNGELA SOUZA</td><td>CAIXA</td><td>1.700,00</td><td>1.800,00</td><td>160,00</td><td>1.640,00</td><td>F</td><td>03/05/1990</td></tr>
+</table></body></html>

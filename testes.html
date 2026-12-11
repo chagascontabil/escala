@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Testes do motor</title>
+</head>
+<body>
+<pre id="resultado">Rodando...</pre>
+<script>
+  // Erros de script (sintaxe, carga) aparecem no resultado em vez de passar despercebidos.
+  window.onerror = function (msg, src, lin) {
+    var el = document.getElementById('resultado');
+    el.textContent += '\nERRO DE SCRIPT: ' + msg + ' (' + String(src || '').split('/').pop() + ':' + lin + ')';
+  };
+</script>
+<script src="js/leis.js"></script>
+<script src="js/seguranca.js"></script>
+<script src="js/motor.js"></script>
+<script src="js/testes.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Escala Mais+ — simulação de escalas e jornadas</title>
+<meta name="theme-color" content="#052460">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/escala-icone-32.png">
+<link rel="icon" type="image/png" sizes="48x48" href="assets/escala-icone-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/escala-icone-192.png">
+<link rel="apple-touch-icon" href="assets/escala-icone-180.png">
+<link rel="stylesheet" href="vendor/fontes/montserrat.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/impressao.css">
+<script src="js/erros.js"></script>
+</head>
+<body>
+<header class="topo">
+  <div class="marca"><picture><source media="(max-width: 480px), (max-height: 480px) and (orientation: landscape)" srcset="assets/escala-icone-96.png"><img src="assets/escala-logo-p.png" alt="Escala Mais+" height="44"></picture></div>
+  <nav class="passos" id="passos" aria-label="Passos"></nav>
+  <div class="topo-dir"><button class="btn-ico" type="button" data-act="menu" aria-label="Menu" aria-haspopup="true">⋯</button></div>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<footer class="rodape">Simulação. Confira a convenção coletiva da sua categoria. · <button type="button" class="link" data-act="m-base">Base legal</button></footer>
+
+<div id="pn-fundo" class="pn-fundo" data-act="fechar" aria-hidden="true"></div>
+<aside id="painel" class="painel" hidden aria-label="Funcionário"></aside>
+<div id="menu" class="menu" role="menu" hidden></div>
+<div id="dlg" class="dlg-fundo" hidden></div>
+<div id="tut" class="dlg-fundo tut-fundo" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="erro-js" hidden></div>
+<input type="file" id="arq" hidden accept=".xlsx,.xlsm,.xlsb,.xls,.ods,.csv,.tsv,.txt,.html,.htm,.pdf">
+<input type="file" id="arq-json" hidden accept=".json,application/json">
+
+<script src="js/leis.js"></script>
+<script src="js/seguranca.js"></script>
+<script src="js/motor.js"></script>
+<script src="js/importar.js"></script>
+<script src="js/exportar.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

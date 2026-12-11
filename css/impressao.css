@@ -1,0 +1,54 @@
+/* Impressão da simulação (A4 paisagem) — carregado pelo index.html; sem nada inline. */
+#escala-impressao { display: none; }
+
+@page { size: A4 landscape; margin: 12mm; }
+
+@media print {
+  body > *:not(#escala-impressao) { display: none !important; }
+  html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+  #escala-impressao { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  #escala-impressao { font-family:Montserrat,Arial,sans-serif;color:#052460;font-size:8pt;line-height:1.3;-webkit-print-color-adjust:exact;print-color-adjust:exact }
+  #escala-impressao * { box-sizing:border-box }
+  #escala-impressao .ei-topo { display:flex;align-items:center;justify-content:space-between;margin-bottom:3mm }
+  #escala-impressao .ei-topo img { display:block }
+  #escala-impressao .ei-topo .ei-logo { height:15mm;width:auto }
+  #escala-impressao .ei-topo .ei-chagas { width:30mm;height:auto }
+  #escala-impressao h1 { font-size:15pt;margin:0 0 1mm;color:#052460;font-weight:700 }
+  #escala-impressao h2 { font-size:10pt;margin:5mm 0 2mm;color:#08267B;font-weight:700 }
+  #escala-impressao .ei-meta { font-size:8.5pt;color:#48778B;margin:0 0 3mm }
+  #escala-impressao .ei-meta b { color:#052460 }
+  #escala-impressao .ei-ok { color:#052460;font-weight:700 }
+  #escala-impressao .ei-quadro { display:flex;gap:4mm;margin:0 0 3mm }
+  #escala-impressao .ei-quadro div { flex:1;border:.3mm solid #48778B;border-radius:1.5mm;padding:2mm 3mm;background:#CAF1CE }
+  #escala-impressao .ei-quadro small { display:block;font-size:7pt;color:#48778B }
+  #escala-impressao .ei-quadro strong { font-size:11pt;color:#052460 }
+  #escala-impressao table { border-collapse:collapse;width:100%;margin:0 0 3mm }
+  #escala-impressao th { background:#052460;color:#fff;font-weight:600;border:.2mm solid #48778B;padding:.8mm 1mm;text-align:center;font-size:7pt }
+  #escala-impressao th.ei-sem { background:#08267B }
+  #escala-impressao th.ei-esp { background:#08267B;box-shadow:inset 0 -.6mm 0 #71C7D8 }
+  #escala-impressao td { border:.2mm solid #48778B;padding:.7mm 1mm;text-align:center;font-size:7.5pt }
+  #escala-impressao td.ei-nome { text-align:left;white-space:nowrap;font-weight:600 }
+  #escala-impressao td.ei-t { background:#CAF1CE;font-weight:700 }
+  #escala-impressao td.ei-f { background:#fff;color:#48778B }
+  #escala-impressao td.ei-fer { background:#D5D9DE;color:#3C4650;font-size:6.5pt }
+  #escala-impressao td.ei-f.ei-esp { background:#E4ECF4 }
+  #escala-impressao tr.ei-cob td { background:#EEF3F8;font-weight:700 }
+  #escala-impressao tr { page-break-inside:avoid;break-inside:avoid }
+  #escala-impressao thead { display:table-header-group }
+  #escala-impressao table.ei-hor td { font-size:7pt;white-space:nowrap }
+  #escala-impressao table.ei-hor td.ei-folga { color:#48778B }
+  #escala-impressao .ei-atencao { margin:0 0 3mm;padding:2mm 3mm;border:.3mm solid #E0A800;border-radius:1.5mm;background:#FFF4D1;color:#052460;font-size:8pt }
+  #escala-impressao .ei-atencao .ei-pend { margin-top:1.5mm }
+  #escala-impressao .ei-atencao b { margin-right:1.5mm }
+  #escala-impressao .ei-atencao small { display:block;margin-top:.8mm;font-size:6.5pt;color:#48778B }
+  #escala-impressao .ei-pend { margin:0;padding-left:4mm;font-size:7.5pt }
+  #escala-impressao .ei-pend li { margin:0 0 .8mm;page-break-inside:avoid }
+  #escala-impressao .ei-pend em { color:#48778B;font-style:normal }
+  #escala-impressao .ei-rodape { margin-top:5mm;font-size:7pt;color:#48778B;border-top:.2mm solid #48778B;padding-top:1.5mm }
+  #escala-impressao .ei-quebra { page-break-before:always;break-before:page }
+  #escala-impressao th.ei-esq, #escala-impressao td.ei-esq { text-align: left; }
+  #escala-impressao .ei-legenda { margin: 0 0 3mm; font-size: 7pt; color: #48778B; }
+  #escala-impressao .ei-amostra { display: inline-block; width: 4mm; height: 2.6mm; background: #CAF1CE; border: .2mm solid #48778B; vertical-align: middle; }
+  #escala-impressao td.ei-t { color: transparent; }
+}

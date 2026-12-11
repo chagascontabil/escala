@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+<Worksheet ss:Name="Equipe"><Table>
+<Row><Cell><Data ss:Type="String">FUNCIONÁRIOS ATIVOS</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">Nome</Data></Cell><Cell><Data ss:Type="String">Cargo</Data></Cell><Cell><Data ss:Type="String">Salário</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">MARIA DA SILVA</Data></Cell><Cell><Data ss:Type="String">VENDEDORA</Data></Cell><Cell><Data ss:Type="Number">1850</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">JOÃO PEREIRA</Data></Cell><Cell><Data ss:Type="String">CAIXA</Data></Cell><Cell><Data ss:Type="Number">1700.5</Data></Cell></Row>
+<Row/>
+<Row><Cell><Data ss:Type="String">FUNCIONÁRIOS DEMITIDOS</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">Nome</Data></Cell><Cell><Data ss:Type="String">Cargo</Data></Cell><Cell><Data ss:Type="String">Salário</Data></Cell></Row>
+<Row><Cell><Data ss:Type="String">PEDRO ANTIGO</Data></Cell><Cell><Data ss:Type="String">AUXILIAR</Data></Cell><Cell><Data ss:Type="Number">1500</Data></Cell></Row>
+</Table></Worksheet></Workbook>
