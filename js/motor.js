@@ -736,7 +736,7 @@
         if (mt.computado > lim.diario) {
           var msg = mt.computado > L.diario.acordo
             ? 'Dia de ' + dur(mt.computado) + ': o máximo permitido é ' + dur(L.diario.acordo)
-            : 'Dia de ' + dur(mt.computado) + ': o máximo é ' + dur(lim.diario) + ' (até ' + dur(L.diario.acordo) + ' só com acordo coletivo)';
+            : 'Dia de ' + dur(mt.computado) + ': o máximo é ' + dur(lim.diario) + '; até ' + dur(L.diario.acordo) + ' só com ' + L.rotuloAcordo(true);
           nova(lista, 'erro', 'diario', msg, pos);
         }
         if (cfg.horas === 42 && !acordo && L.transicao.semAcordo === 'liminar' && mt.computado > L.diario.normal) liminar = true;
@@ -885,7 +885,7 @@
     });
 
     if (liminar) {
-      nova(geral, 'aviso', 'liminar', 'Dias acima de 8h sem acordo coletivo valem por decisão provisória do STF');
+      nova(geral, 'aviso', 'liminar', 'Dias acima de 8h sem ' + L.rotuloAcordo() + ' valem por decisão provisória do STF');
     }
 
     var fh = faseHoras(cfg.inicio);
@@ -979,6 +979,44 @@
       return { grupo: g.nome, turno: g.turno, hoje: hoje, precisa: precisa, faltam: faltam, salarioMedio: sm };
     });
     return { faltam: faltamTot, custoMes: custo, porGrupo: porGrupo };
+  }
+
+  /* Semanas 'curtas': quem trabalha num dia curto e fecha a semana abaixo da meta (ex.: 36h em vez de 40h). Só no modo automático.
+     casos = pessoa-semanas; pessoasPorSemana = máx. numa mesma semana; minutos = total mais comum; comAcordo = fecharia a meta com acordoColetivo. */
+  function semanasCurtas(sim) {
+    var vazio = { casos: 0, pessoasPorSemana: 0, minutos: 0, falta: 0, dows: [], comAcordo: false };
+    if (!sim || !sim.config || sim.config.modo === 'manual') return vazio;
+    var dc = diasCurtos(sim);
+    if (!dc.length) return vazio;
+    var N = sim.config.semanas, casos = [], porSem = {}, freq = {}, dows = {}, w, d;
+    sim.funcionarios.forEach(function (f) {
+      if (!f.escala || f.escala.length < N * 7) return;
+      for (w = 0; w < N; w++) {
+        var meta = metaSemanal(sim, f), sm = semana(sim, f, w), toca = null;
+        dc.forEach(function (x) { if (f.escala.charAt(w * 7 + x) === 'T') toca = toca == null ? [x] : toca.concat(x); });
+        if (!toca || !(sm.planejado < meta)) continue;
+        casos.push({ f: f, w: w, meta: meta, min: sm.planejado });
+        porSem[w] = (porSem[w] || 0) + 1;
+        freq[sm.planejado] = (freq[sm.planejado] || 0) + 1;
+        toca.forEach(function (x) { dows[x] = 1; });
+      }
+    });
+    if (!casos.length) return vazio;
+    var best = null, bestN = 0, k;
+    for (k in freq) if (freq[k] > bestN) { best = +k; bestN = freq[k]; }
+    var rep = casos.filter(function (c) { return c.min === best; })[0];
+    var comAcordo = false;
+    if (!sim.config.acordoColetivo) {
+      var c2 = { empresa: sim.empresa, funcionarios: sim.funcionarios, config: JSON.parse(JSON.stringify(sim.config)) };
+      c2.config.acordoColetivo = true;
+      comAcordo = casos.every(function (c) { return semana(c2, c.f, c.w).planejado >= c.meta; });
+    }
+    return {
+      casos: casos.length,
+      pessoasPorSemana: Math.max.apply(null, Object.keys(porSem).map(function (x) { return porSem[x]; })),
+      minutos: best, falta: rep.meta - best,
+      dows: Object.keys(dows).map(Number).sort(function (a, b) { return a - b; }), comAcordo: comAcordo
+    };
   }
 
   /* Para cada item de reforco(sim).porGrupo, a lista (tamanho 'faltam') de funcionários-modelo a clonar.
@@ -1090,7 +1128,7 @@
     novaSim: novaSim, novoFunc: novoFunc, presets: presets,
     datas: datas, feriado: feriado, limites: limites, minutosTurno: minutosTurno,
     metaSemanal: metaSemanal, semana: semana, turnoDoDia: turnoDoDia, propostaInicial: propostaInicial,
-    reforco: reforco, reforcoDias: reforcoDias, reforcoModelos: reforcoModelos, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
+    reforco: reforco, reforcoDias: reforcoDias, semanasCurtas: semanasCurtas, reforcoModelos: reforcoModelos, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
     nomeGrupo: nomeGrupo, chaveGrupo: chaveGrupo, feriadoFechado: feriadoFechado, feriadosNoPeriodo: feriadosNoPeriodo
   };
 })();

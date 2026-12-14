@@ -778,7 +778,7 @@
     var f = sim.funcionarios[0];
     f.escala = 'TTTTTFF' + 'TFTTTFF' + 'TTTTTFF' + 'TTTTTFF';
     var l = M.validar(sim).porFunc[f.id], m = function (r) { return pend(l, r).map(function (p) { return p.msg; }); };
-    igual(m('diario')[0], 'Dia de 9h: o máximo é 8h24 (até 10h só com acordo coletivo)');
+    igual(m('diario')[0], 'Dia de 9h: o máximo é 8h24; até 10h só com acordo de compensação (individual escrito ou coletivo)');
     f.escala = 'TTTTTFF' + 'TFFFFFF' + 'TTTTTFF' + 'TTTTTFF'; igual(pend(M.validar(sim).porFunc[f.id], 'folgas').length, 0);
     f.escala = 'TTTTTTF' + 'TTTTTTT' + 'TTTTTFF' + 'TTTTTFF';
     var l2 = M.validar(sim).porFunc[f.id];
@@ -788,7 +788,7 @@
     ni.funcionarios[0].escala = 'TFFFFFF' + repete('FFFFFFF', 3);
     igual(pend(M.validar(ni).porFunc[ni.funcionarios[0].id], 'noturno')[0].msg, 'Trabalho à noite (22h–5h): adicional de 20%');
     var tr = mk({ uteis: ['08:00', '19:00'] }); M.gerar(tr);
-    igual(pend(M.validar(tr).geral, 'liminar')[0].msg, 'Dias acima de 8h sem acordo coletivo valem por decisão provisória do STF');
+    igual(pend(M.validar(tr).geral, 'liminar')[0].msg, 'Dias acima de 8h sem acordo de compensação valem por decisão provisória do STF');
     var fe = pend(M.validar(tr).porFunc[tr.funcionarios[0].id], 'feriado')[0].msg;
     igual(fe, 'Trabalha no feriado de Natal (25/12): no comércio só com autorização da convenção coletiva');
     igual(M.presets.map(function (p) { return p.nome; }), ['Seg a sex 8h + sábado 4h (44h)', 'Seg a sáb 7h20 (44h)', 'Seg a sex 8h48 (44h)', 'Seg a sex 8h (40h)']);
@@ -1289,8 +1289,9 @@
   });
   teste('leis: fontes e parâmetro pendente', function () {
     var L2 = Escala.leis;
-    igual(L2.fontes.length, 9); verdade(L2.fontes.every(function (x) { return /^https:\/\//.test(x.url) && x.lido === '11/12/2026' && x.nome; }), 'fontes');
-    igual(L2.pendente, 'O STF julga em 14–15/12/2026 se dias de 8h24 sem acordo coletivo são válidos.');
+    igual(L2.fontes.length, 10); verdade(L2.fontes.every(function (x) { return /^https:\/\//.test(x.url) && (x.lido === '11/12/2026' || x.lido === '14/12/2026') && x.nome; }), 'fontes');
+    igual(L2.compensacao.individual, true); verdade(/art\. 59/.test(L2.compensacao.base)); igual(L2.rotuloAcordo(), 'acordo de compensação');
+    igual(L2.pendente, 'O STF julga em 14–15/12/2026 se dias de 8h24 sem acordo de compensação são válidos.');
     igual(L2.tetoRGPS, 8475.55); igual(L2.transicao, { fim: '2027-12-15', diario: 504, semAcordo: 'liminar' });
     igual(L2.base.folgas, 'CF, art. 7º, XV (EC 141/2026); Portaria MTE 2.041/2026, art. 4º');
     igual(L2.base.fase, 'EC 141/2026, art. 6º, II');
@@ -1301,21 +1302,21 @@
   function diasTurno(n) { var a = []; for (var i = 0; i < 7; i++) a.push(i < n ? TT : null); return a; }
 
   teste('reforço: loja seg–sáb, 4 vendedores hoje 6 dias → 24 ÷ 5 = 4,8 → precisa 5, falta 1', function () {
-    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    var sim = mk({ uteis: ['08:00', '18:00'], sab: ['08:00', '18:00'], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
     sim.config.reforco = 'cargo';
     var r = M.reforco(sim);
     igual(r.porGrupo.length, 1); igual(r.porGrupo[0].hoje, 4); igual(r.porGrupo[0].precisa, 5);
     igual(r.faltam, 1); igual(r.custoMes, 2000);
   });
   teste('reforço: equipe seg–sex 5 dias → faltam 0; atual vazia → faltam 0', function () {
-    var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    var sim = mk({ uteis: ['08:00', '18:00'], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
     sim.config.reforco = 'cargo';
     igual(M.reforco(sim).faltam, 0);
     sim.funcionarios.forEach(function (f) { f.atual = [null, null, null, null, null, null, null]; });
     igual(M.reforco(sim).faltam, 0);
   });
   teste('reforcoDias: loja seg–sáb, 4 vendedores → n=1, hoje=4, com ≥ sem, original intacta', function () {
-    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    var sim = mk({ uteis: ['08:00', '18:00'], sab: ['08:00', '18:00'], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
     sim.config.reforco = 'cargo';
     M.gerar(sim);
     var antes = JSON.stringify(sim), r = M.reforcoDias(sim);
@@ -1330,7 +1331,7 @@
     verdade(maior, 'com não ficou maior em nenhum dia');
   });
   teste('reforcoDias: equipe seg–sex → n=0 e com = sem', function () {
-    var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    var sim = mk({ uteis: ['08:00', '18:00'], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
     sim.config.reforco = 'cargo';
     M.gerar(sim);
     var r = M.reforcoDias(sim);
@@ -1339,7 +1340,7 @@
   });
   teste('reforço por equipe: 12 cargos de 1 pessoa → cargo +12; equipe precisa 15, falta 3', function () {
     var funcs = []; for (var i = 0; i < 12; i++) funcs.push({ cargo: 'C' + i, grupo: 'C' + i, salario: 2000, atual: diasTurno(6) });
-    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: funcs });
+    var sim = mk({ uteis: ['08:00', '18:00'], sab: ['08:00', '18:00'], funcs: funcs });
     M.gerar(sim);
     igual(sim.config.reforco, 'equipe'); sim.config.reforco = 'cargo'; igual(M.reforco(sim).faltam, 12);
     sim.config.reforco = 'equipe';
@@ -1354,6 +1355,28 @@
     sim.config.reforco = 'cargo'; igual(Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))).config.reforco, 'cargo');
     delete sim.config.reforco; igual(Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))).config.reforco, 'equipe');
   });
+  function lojaCurta(o) {
+    o = o || {};
+    var sim = mk({ uteis: ['08:00', '18:00'], sab: o.integral ? ['08:00', '18:00'] : ['08:00', '12:00'], horas: o.horas || 40, acordo: !!o.acordo,
+      funcs: [1, 2, 3, 4, 5, 6, 7, 8].map(function () { return { grupo: 'V', atual: diasTurno(6) }; }) });
+    M.gerar(sim); return sim;
+  }
+  teste('semanasCurtas: sábado 4h, 40h sem acordo → 36h; com acordo, sábado integral e manual → 0', function () {
+    var sim = lojaCurta(), r = M.semanasCurtas(sim);
+    verdade(r.casos > 0, 'casos'); igual(r.minutos, 2160); igual(r.falta, 240); igual(r.dows, [5]); igual(r.comAcordo, true);
+    verdade(r.pessoasPorSemana > 0 && r.pessoasPorSemana <= 8);
+    var antes = JSON.stringify(sim); M.semanasCurtas(sim); igual(JSON.stringify(sim), antes);
+    igual(M.semanasCurtas(lojaCurta({ acordo: true })).casos, 0);
+    igual(M.semanasCurtas(lojaCurta({ integral: true })).casos, 0);
+    sim.config.modo = 'manual'; igual(M.semanasCurtas(sim).casos, 0);
+  });
+  teste('semanasCurtas: 42h sem acordo → 37h36; mínimo 0 no sábado → menos casos', function () {
+    var r = M.semanasCurtas(lojaCurta({ horas: 42 }));
+    verdade(r.casos > 0); igual(r.minutos, 2256);
+    var sim = lojaCurta(), antes = M.semanasCurtas(sim).casos; sim.empresa.minimo[5] = 0; M.gerar(sim);
+    // o passo de reparo ainda põe 1 pessoa por semana no sábado (dia aberto não fica vazio)
+    var depois = M.semanasCurtas(sim); verdade(depois.casos < antes, 'não diminuiu'); verdade(depois.pessoasPorSemana <= 1);
+  });
   teste('turnos: padrões, limpar saneia e turno inexistente vira vazio', function () {
     var s = M.novaSim(); igual(s.empresa.turnos, []); igual(M.novoFunc({}).turno, '');
     s.empresa.turnos = [{ id: 'T 1!', nome: 'Manhã', dias: diasTurno(5) }, { id: 'x', nome: 'N'.repeat(50), dias: [{ e: 5, s: 1 }] }];
@@ -1366,7 +1389,7 @@
   teste('turnos: dois turnos de 3 pessoas → folgas equilibradas dentro de cada turno', function () {
     var funcs = [];
     ['t1', 't2'].forEach(function (t) { for (var i = 0; i < 3; i++) funcs.push({ grupo: 'Caixa', turno: t, atual: diasTurno(6) }); });
-    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], semanas: 4, funcs: funcs });
+    var sim = mk({ uteis: ['08:00', '18:00'], sab: ['08:00', '18:00'], semanas: 4, funcs: funcs });
     sim.empresa.turnos = [{ id: 't1', nome: 'Manhã', dias: diasTurno(6) }, { id: 't2', nome: 'Tarde', dias: diasTurno(6) }];
     M.gerar(sim);
     var cob = M.resumo(sim).coberturaTurno;

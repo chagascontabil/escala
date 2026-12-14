@@ -170,7 +170,7 @@
       ['b'],
       ['s', 'REGRAS VERIFICADAS (base: EC 141/2026, promulgada em 16/10/2026, e CLT)'],
       ['p', '• Limite semanal: 42h de 16/12/2026 a 15/12/2027 e 40h a partir de 16/12/2027 (art. 6º da EC 141/2026). Até 15/12/2026, 44h. Os dois repousos semanais também valem a partir de 16/12/2026.'],
-      ['p', '• Limite diário: 8h (art. 7º, XIII, CF). Acima disso só com compensação por acordo ou convenção coletiva (até 10h/dia); a decisão provisória do STF (ADIs 8041/8042) admite 8h24 sem acordo até 15/12/2027, enquanto não houver julgamento do mérito.'],
+      ['p', '• Limite diário: 8h (art. 7º, XIII, CF). Acima disso só com acordo de compensação de horas, individual escrito ou coletivo (até 10h/dia, CLT art. 59, §§ 2º e 6º); a decisão provisória do STF (ADIs 8041/8042) admite 8h24 sem acordo até 15/12/2027, enquanto não houver julgamento do mérito.'],
       ['p', '• Observação: 5 dias x 8h = 40h. Para chegar a 42h em 5 dias seriam 8h24/dia. O padrão sugerido é 42h na transição e 40h a partir de 16/12/2027.'],
       ['p', '• Repouso: 2 dias de repouso semanal remunerado, um deles preferencialmente aos domingos (EC 141/2026).'],
       ['p', '• Intervalo intrajornada: mínimo 1h para jornada acima de 6h; 15 min para jornada acima de 4h até 6h (art. 71 CLT).'],
@@ -206,15 +206,15 @@
     lin(6, 'Início da escala', 5, serial(p.inicio), '');
     lin(7, 'Responsável', 3, p.responsavel, '');
     lin(9, 'Limite semanal da fase (horas)', 6, p.horas, '44 até 15/12/2026 | 42 a partir de 16/12/2026 | 40 a partir de 16/12/2027');
-    lin(10, 'Limite diário (horas)', 6, p.limDia, p.limDia > 8 && !p.acordo ? 'Art. 7º, XIII, CF; decisão provisória do STF (ADIs 8041/8042): até 8h24 sem acordo até 15/12/2027' : (p.acordo ? 'Art. 7º, XIII, CF; com norma coletiva: até 10h/dia (CLT art. 59, § 2º)' : 'Art. 7º, XIII, CF'));
+    lin(10, 'Limite diário (horas)', 6, p.limDia, p.limDia > 8 && !p.acordo ? 'Art. 7º, XIII, CF; decisão provisória do STF (ADIs 8041/8042): até 8h24 sem acordo de compensação até 15/12/2027' : (p.acordo ? 'Art. 7º, XIII, CF; com acordo de compensação: até 10h/dia (CLT art. 59, § 2º)' : 'Art. 7º, XIII, CF'));
     lin(11, 'Intervalo mínimo p/ jornada > 6h (horas)', 6, 1, 'Art. 71 CLT');
     lin(12, 'Intervalo mínimo p/ jornada > 4h até 6h (minutos)', 6, 15, 'Art. 71, §1º CLT');
     lin(13, 'Interjornada mínima (horas)', 6, 11, 'Art. 66 CLT');
     lin(14, 'Folgas semanais mínimas (dias)', 6, 2, 'EC 141/2026');
     lin(15, 'Meta final de horas semanais', 6, 40, 'Teto a partir de 16/12/2027');
     lin(16, 'Fator mensal do divisor (semanal x fator)', 6, 5, 'Prática CLT: 44h x 5 = 220');
-    lin(17, 'Norma coletiva (ACT/CCT) amplia a jornada diária? (SIM/NÃO)', 3, p.acordo ? 'SIM' : 'NÃO', 'Art. 7º da EC 141/2026: só ACT/CCT pode passar de 8h/dia para distribuir as 42h');
-    lin(18, 'Limite diário ampliado pela ACT/CCT (horas)', 3, p.limAmp, p.acordo ? 'Com acordo/convenção coletiva: até 10h por dia (CLT art. 59, § 2º)' : '42h ÷ 5 dias = 8,4h (8h24). Ajustar conforme a cláusula da norma coletiva');
+    lin(17, 'Acordo de compensação de horas? (SIM/NÃO)', 3, p.acordo ? 'SIM' : 'NÃO', ((window.Escala && Escala.leis && Escala.leis.compensacao && Escala.leis.compensacao.base) || 'CLT, art. 59, §§ 2º e 6º') + ' (individual escrito ou coletivo)');
+    lin(18, 'Limite diário com o acordo (horas)', 3, p.limAmp, p.acordo ? 'Com acordo de compensação: até 10h por dia (CLT art. 59, § 2º)' : '42h ÷ 5 dias = 8,4h (8h24). Com acordo de compensação, até 10h');
     var dv = '<dataValidations count="2"><dataValidation type="list" sqref="B9"><formula1>"44,42,40"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="B17"><formula1>"SIM,NÃO"</formula1></dataValidation></dataValidations>';
     return cabecalhoSheet('FF08267B') + F.dim() + '<sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="14.4"/>' + larguras([[1, 1, 48], [2, 2, 34], [3, 3, 60]]) + F.dados() + dv +
       pagina(false, '<drawing r:id="rId1"/><legacyDrawing r:id="rId2"/>') + '</worksheet>';
@@ -260,7 +260,7 @@
         r = d0 + i; var pr = d0 + (i + 6) % 7;
         F.t(r, 1, 8, DIAS_LONGO[i]); F.t(r, 8, 8, DIAS_LONGO[i]);
         horas(r, 2, cc.A[i]); horas(r, 9, cc.P[i]);
-        var fN = 'IF(NOT(ISNUMBER(I' + r + ')),"FOLGA",IF(M' + r + '>IF(PARAMETROS!$B$17="SIM",PARAMETROS!$B$18,PARAMETROS!$B$10)/24+0.0001,IF(AND(PARAMETROS!$B$17<>"SIM",M' + r + '<=PARAMETROS!$B$18/24+0.0001),"DEPENDE DE ACT/CCT","ACIMA DO LIMITE DIÁRIO"),' +
+        var fN = 'IF(NOT(ISNUMBER(I' + r + ')),"FOLGA",IF(M' + r + '>IF(PARAMETROS!$B$17="SIM",PARAMETROS!$B$18,PARAMETROS!$B$10)/24+0.0001,IF(AND(PARAMETROS!$B$17<>"SIM",M' + r + '<=PARAMETROS!$B$18/24+0.0001),"DEPENDE DE ACORDO","ACIMA DO LIMITE DIÁRIO"),' +
           'IF(AND(M' + r + '>6/24+0.0001,IF(AND(ISNUMBER(J' + r + '),ISNUMBER(K' + r + ')),MOD(K' + r + '-J' + r + ',1),0)<PARAMETROS!$B$11/24-0.0001),"INTERVALO MENOR QUE 1h",' +
           'IF(AND(M' + r + '>4/24+0.0001,M' + r + '<=6/24+0.0001,IF(AND(ISNUMBER(J' + r + '),ISNUMBER(K' + r + ')),MOD(K' + r + '-J' + r + ',1),0)<PARAMETROS!$B$12/1440-0.0001),"INTERVALO MENOR QUE 15min",' +
           'IF(AND(ISNUMBER(I' + pr + '),ISNUMBER(L' + pr + ')),IF(MOD(I' + r + '-L' + pr + ',1)<PARAMETROS!$B$13/24-0.0001,"INTERJORNADA MENOR QUE 11h","OK"),"OK")))))';

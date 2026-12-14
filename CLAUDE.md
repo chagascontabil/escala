@@ -42,6 +42,7 @@ Regra do projeto: toda regra jurídica vem do texto oficial lido na íntegra (Pl
 - **EC 141/2026** (16/10/2026; origem PEC 221/2019). CF art. 7º, XIII: "duração do trabalho normal não superior a 8 (oito) horas diárias e 40 (quarenta) horas semanais, facultada a compensação de horários e a redução da jornada, mediante acordo ou convenção coletiva de trabalho". XV: "repouso semanal remunerado de 2 (dois) dias, um dos quais preferencialmente aos domingos" (vigência em 16/12/2026). Art. 6º da EC: **42h de 16/12/2026 a 15/12/2027; 40h a partir de 16/12/2027** (44h até 15/12/2026). Art. 2º: sem redução salarial (inclusive pisos). Art. 4º: jornadas já ≤ 40h não são reduzidas, mas os 2 repousos valem (ex. oficial: 36h em 6×6h vira 5×7h12). Art. 3º: cláusulas coletivas incompatíveis perdem efeito em 16/12/2026.
 - **2 repousos por semana** (Portaria 2.041, art. 4º): cada um de 24h consecutivas, em cada semana de trabalho (seg–dom), juntos ou separados; não se confundem com as 11h entre jornadas (CLT art. 66), que se somam: 1 folga = 35h, 2 seguidas = 59h, n seguidas = 24n + 11. Meio expediente não é repouso. → no máximo 5 dias de trabalho por semana.
 - **Regime compensatório de folgas** (CF art. 7º, § 2º; Portaria art. 4º, §§ 3º e 4º): só por convenção/acordo coletivo; semana pode ter 1 folga se o mês-calendário tiver ≥ teto(2 × dias ÷ 7) folgas (28 dias → 8; 29–31 → 9) e nunca mais de 6 dias seguidos de trabalho (`config.folgasMedia`).
+- **Acordo de compensação de horas** (conferido em 14/12/2026): vale por **acordo individual escrito** ou por convenção/acordo coletivo — CLT, art. 59, § 6º ("É lícito o regime de compensação de jornada estabelecido por acordo individual, tácito ou escrito, para a compensação no mesmo mês") e § 2º (teto de 10h/dia); Portaria 2.041, art. 2º ("...e da legislação trabalhista aplicável") e art. 13, § 4º (acordos individuais de compensação só perdem efeito se incompatíveis com a Emenda); MTE: "convenção ou acordo coletivo ou nas hipóteses permitidas pela legislação trabalhista". Parâmetro `leis.compensacao.individual` (true). Continuam exigindo norma **coletiva**: compensação de folgas no mês, 12x36, feriado no comércio e jornada > 8h em atividade insalubre. Não lidos: Súmula 85 do TST e a decisão do STF nas ADIs.
 - **Limite diário 8h**. Acima disso só por compensação: EC art. 7º (na transição, convenção/acordo coletivo podem ampliar a jornada diária para distribuir as 42h) e Portaria art. 2º ("mediante convenção ou acordo coletivo de trabalho e da legislação trabalhista aplicável"); teto de 10h/dia (CLT art. 59, § 2º). MTE: sem acordo de compensação, o que passar de 8h é hora extra, e 5 × 8h = 40h já cumpre a regra. **Liminar do STF de 12/11/2026 (ADIs 8041/8042, min. Flávio Dino)**: sem acordo, admite 5 dias de até 8h24 até 15/12/2027, sem hora extra — **mérito em julgamento virtual de 14 a 15/12/2026** → parâmetro `leis.transicao.semAcordo` ('liminar' | 'acordo'); revisar após o julgamento. Atividade insalubre: acima de 8h só com 12x36, norma coletiva expressa ou autorização da inspeção (Portaria art. 15).
 - **Divisor** (Decreto 13.173, art. 5º; Portaria art. 10): 210 (42h) e 200 (40h); 220 para 44h; prevalece o mais favorável (jornada contratual menor → horas × 5).
 - **Domingos** (Portaria art. 5º): comércio → repouso no domingo ao menos 1 vez a cada 3 semanas (§ 4º; Lei 10.101/2000) — obrigatório; mulheres → escala de revezamento quinzenal (§ 3º; CLT art. 386) — obrigatório; demais → "preferencialmente" 1 a cada 4 semanas (§ 5º) — aviso. Onde há trabalho aos domingos, escala de revezamento mensal em quadro (§ 2º). Trabalho em dia de repouso/feriado: folga compensatória na mesma semana ou pagamento em dobro (§ 6º).
@@ -72,8 +73,8 @@ sim = {
     inicio: '2026-12-14',         // ISO; sempre a segunda-feira da semana em que a escala começa (padrão: semana de 16/12/2026)
     semanas: 4,                   // 4..8
     folgas: 'rodizio',            // 'rodizio' | 'fixa'
-    acordoColetivo: false,        // tem acordo/convenção coletiva de compensação (libera até 10h/dia)
-    folgasMedia: false,           // só com acordo: folgas compensadas no mês (semana pode ter 1 folga; mínimo mensal teto(2×dias÷7))
+    acordoColetivo: false,        // tem acordo de compensação de horas — individual escrito ou coletivo (libera até 10h/dia); o nome do campo ficou por compatibilidade
+    folgasMedia: false,           // só com convenção/acordo COLETIVO: folgas compensadas no mês (semana pode ter 1 folga; mínimo mensal teto(2×dias÷7))
     ajuste: 'saida',              // como fechar a meta quando o horário da empresa não comporta: 'saida'|'intervalo'|'entrada'|'nenhum'
     modo: 'auto'                  // 'auto' = o sistema gera folgas e horários | 'manual' = o usuário monta tudo (o sistema só confere e calcula)
   },
@@ -143,7 +144,7 @@ Feriado nacional em dia de funcionamento com `empresa.feriados = 'fecha'` (padr�
 |---|---|---|
 | `semanal` | erro | minutos computados da semana > limite semanal |
 | `folgas` | erro | menos de 2 folgas na semana |
-| `diario` | erro | dia > `limites.diario` (mensagem diz o que liberaria: norma coletiva; > 600 nunca) |
+| `diario` | erro | dia > `limites.diario` (mensagem diz o que liberaria: acordo de compensação, individual escrito ou coletivo; > 600 nunca) |
 | `liminar` (geral) | aviso (não afeta `ok`; a interface mostra como faixa própria) | `horas==42`, sem acordo, algum dia > 8h: vale por decisão provisória do STF |
 | `folgasMes` | erro (mês inteiro) / aviso (mês parcial) | com `folgasMedia`: folgas no mês-calendário abaixo de teto(2 × dias ÷ 7) |
 | `intervalo` | erro | > 6h sem 1h de intervalo; > 4h sem 15 min · aviso se intervalo > 2h |
@@ -201,6 +202,8 @@ Ao atribuir um turno, a interface copia `dias` para `f.atual` e chama `propostaI
 `config.reforco = 'equipe' | 'cargo'` (padrão e valor ausente/inválido: 'equipe' = qualquer colega cobre a folga, a conta é feita pela equipe inteira de cada turno, `grupo: 'Equipe'`; 'cargo' = só o mesmo cargo, por grupo + turno). O seletor 'Quem cobre a folga?' [Qualquer colega] [Só o mesmo cargo] fica na 1ª linha do aviso e no topo do 'entenda'. `Escala.motor.reforcoModelos(sim)` devolve os funcionários-modelo dos contratados (mesma distribuição usada em `reforcoDias` e em 'Simular com +N').
 
 `Escala.motor.reforcoDias(sim) → { n, dias: [{ dow, aberto, hoje, sem, com } ×7] }`: por dia da semana, quantas pessoas trabalham hoje, o menor nº na escala atual (`sem`) e numa cópia com os `n` contratados (`com`); nunca muda a sim. Na tela, o aviso fica abaixo da grade (total + etiquetas por cargo) e o 'entenda' mostra as tabelas 'Por dia' e 'Quem contratar'.
+
+`Escala.motor.semanasCurtas(sim) → { casos, pessoasPorSemana, minutos, falta, dows, comAcordo }`: pessoa-semanas abaixo da meta por causa de dia curto (quem trabalha no sábado de 4h fica com 4 × 8h + 4h = 36h sem acordo de compensação). A tela mostra a faixa 'Quem trabalha no sábado fica com 36h na semana' com [Tenho acordo de compensação] [Menos gente no sábado] [Deixar assim].
 
 **Escritório** — `Escala.leis.escritorio = { nome: 'Chagas Contábil', email: 'rh@chagascontabil.com.br' }` (vazio = o botão abre o e-mail sem destinatário).
 

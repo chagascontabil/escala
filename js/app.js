@@ -196,8 +196,9 @@ function limparExt(e) {
   var n;
   if ((n = numIn(e.passo, 1, 3)) != null) o.passo = n;
   if ((n = numIn(e.max, 1, 3)) != null) o.max = n;
+  if ((n = numIn(e.curtoOculto, 0, 100000)) != null) o.curtoOculto = n;
   if (typeof e.presetId === 'string') o.presetId = T(e.presetId, 60);
-  ['presetManual', 'sujo', 'gerou'].forEach(function (k) { if (typeof e[k] === 'boolean') o[k] = e[k]; });
+  ['presetManual', 'sujo', 'gerou', 'avisouAcordo'].forEach(function (k) { if (typeof e[k] === 'boolean') o[k] = e[k]; });
   if (typeof e.sig === 'string' && e.sig.length < 200000) o.sig = e.sig;
   if (Array.isArray(e.outra) && e.outra.length === 7) {
     o.outra = e.outra.map(function (t) {
@@ -615,9 +616,18 @@ function minimoHTML(d, compacto) {
   if (compacto) return '<div class="aj-sec"><small>Pessoas no ' + nome + '</small>' + ctl + '</div>';
   return bloco('Quantas pessoas no ' + nome + '?', ctl + '<p class="dica-min">Menos gente no ' + nome + ' = mais horas na semana.</p>', 'min');
 }
+/* textos do acordo de compensação de horas (um só lugar; seguem leis.compensacao.individual) */
+function indiv() { return !!(E.leis && E.leis.compensacao && E.leis.compensacao.individual); }
+function rotAcordo() { return E.leis && E.leis.rotuloAcordo ? E.leis.rotuloAcordo() : 'acordo coletivo'; }
+function avisoAcordo() {
+  if (!indiv() || ext.avisouAcordo) return;
+  ext.avisouAcordo = true;
+  toast('Faça o acordo por escrito. Não vale para atividade insalubre nem para menor de 18.', 6000);
+}
 function acordoHTML() {
-  var c = sim.config, h = '<button type="button" class="linha-sw disc" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '"><span>Tem acordo ou convenção coletiva (sindicato) de compensação de horas?<small>Na dúvida, deixe desligado.</small></span><i class="sw" aria-hidden="true"></i></button>';
-  if (c.acordoColetivo) h += '<button type="button" class="linha-sw disc sub" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '"><span>O acordo permite compensar folgas?<small>Uma semana pode ter 1 folga, se a média do mês for 2 por semana.</small></span><i class="sw" aria-hidden="true"></i></button>';
+  var c = sim.config, h = '<button type="button" class="linha-sw disc" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '"><span>' +
+    (indiv() ? 'Tem acordo de compensação de horas?<small>Individual por escrito ou coletivo. Libera até 10h por dia.</small>' : 'Tem acordo ou convenção coletiva (sindicato) de compensação de horas?<small>Na dúvida, deixe desligado.</small>') + '</span><i class="sw" aria-hidden="true"></i></button>';
+  if (c.acordoColetivo) h += '<button type="button" class="linha-sw disc sub" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '"><span>Convenção ou acordo coletivo permite compensar folgas?<small>Uma semana pode ter 1 folga, se a média do mês for 2 por semana.</small></span><i class="sw" aria-hidden="true"></i></button>';
   return h;
 }
 /* ---- feriados (motor: feriadosNoPeriodo / feriadoFechado) ---- */
@@ -837,6 +847,7 @@ function faixas3() {
         ops.map(function (o) { return '<button type="button" class="chip peq" data-act="ajuste" data-v="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div></div>';
     }
   }
+  h += faixaCurta();
   if (c.horas === 42 && !manual()) {
     if (cache.s40 == null) { try { cache.s40 = M.sugestao40(sim) || false; } catch (e2) { cache.s40 = false; } }
     if (cache.s40 && cache.s40.viavel) {
@@ -845,10 +856,36 @@ function faixas3() {
   }
   return h;
 }
+/* semana curta: quem trabalha no dia curto fecha a semana abaixo da meta */
+function nomeDia(d) { return DIAS_NOME[d].toLowerCase().replace('-feira', ''); }
+function faixaCurta() {
+  if (typeof M.semanasCurtas !== 'function') return '';
+  var r = null; try { r = M.semanasCurtas(sim); } catch (e) { r = null; }
+  if (!r || !(r.casos > 0)) { ui.curtoMin = false; return ''; }
+  if (ext.curtoOculto != null && r.casos <= ext.curtoOculto) return '';
+  var fn = sim.empresa.funcionamento, ds = r.dows, lim = 480;
+  try { lim = M.limites(sim).diario; } catch (e2) { /* ok */ }
+  var nomes = ds.map(nomeDia).join(' e no ');
+  var h = '<div class="faixa curta"><div class="fx-t2"><b>Quem trabalha no ' + esc(nomes) + ' fica com ' + esc(dur(r.minutos)) + ' na semana.</b>' +
+    '<small>' + (ds.length === 1 ? 'O ' + nomeDia(ds[0]) + ' tem só ' + esc(dur(fn[ds[0]].fecha - fn[ds[0]].abre)) : 'Os dias curtos têm poucas horas') +
+    ' e, ' + (sim.config.acordoColetivo ? '' : 'sem ' + rotAcordo() + ', ') + 'o dia não passa de ' + esc(dur(lim)) + '.</small></div>' +
+    '<div class="chips rol">' +
+    (r.comAcordo ? '<button type="button" class="chip peq" data-act="acordo">Tenho ' + esc(rotAcordo()) + '</button>' : '') +
+    '<button type="button" class="chip peq" data-act="curto-menos" aria-pressed="' + !!ui.curtoMin + '">Menos gente no ' + esc(nomeDia(ds[0])) + '</button>' +
+    '<button type="button" class="chip peq" data-act="curto-ok">Deixar assim</button></div>';
+  if (ui.curtoMin) {
+    var np = sim.funcionarios.filter(temNome).length, v = 1;
+    try { v = M.minimoDia(sim, ds[0]); } catch (e3) { v = 1; }
+    h += '<div class="curta-min"><div class="ctrl-esq"><button type="button" class="mais" data-act="curto-min" data-v="-1" aria-label="Menos uma pessoa"' + (v <= 0 ? ' disabled' : '') + '>−</button>' +
+      '<b class="nsem">' + v + '</b><button type="button" class="mais" data-act="curto-min" data-v="1" aria-label="Mais uma pessoa"' + (v >= np ? ' disabled' : '') + '>+</button></div>' +
+      '<span>pessoas no ' + esc(nomeDia(ds[0])) + '. A cada semana, ' + esc(plural(r.pessoasPorSemana, 'pessoa fica', 'pessoas ficam')) + ' com ' + esc(dur(r.minutos)) + '.</span></div>';
+  }
+  return h + '</div>';
+}
 function acordoAjHTML() {
   var c = sim.config;
-  return '<div class="aj-sec"><small>Acordo coletivo</small><button type="button" class="linha-sw peq" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '" aria-label="Tem acordo ou convenção coletiva"><i class="sw" aria-hidden="true"></i></button></div>' +
-    (c.acordoColetivo ? '<div class="aj-sec"><small>Compensar folgas</small><button type="button" class="linha-sw peq" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '" aria-label="O acordo permite compensar folgas"><i class="sw" aria-hidden="true"></i></button></div>' : '');
+  return '<div class="aj-sec"><small>' + (indiv() ? 'Acordo de compensação' : 'Acordo coletivo') + '</small><button type="button" class="linha-sw peq" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '" aria-label="Tem acordo de compensação de horas"><i class="sw" aria-hidden="true"></i></button></div>' +
+    (c.acordoColetivo ? '<div class="aj-sec"><small>Compensar folgas</small><button type="button" class="linha-sw peq" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '" aria-label="Convenção ou acordo coletivo permite compensar folgas"><i class="sw" aria-hidden="true"></i></button></div>' : '');
 }
 function ajustesHTML() {
   var n = sim.config.semanas;
@@ -867,7 +904,7 @@ function temLiminar() {
 function faixaLiminar() {
   if (!temLiminar()) return '';
   var pend = (E.leis && typeof E.leis.pendente === 'string') ? E.leis.pendente : '';
-  return '<div class="faixa lim"><div class="fx-t"><b>Dias de 8h24 sem acordo coletivo valem por decisão provisória do STF.</b>' + (pend ? '<small class="fx-s">' + esc(pend) + '</small>' : '') + '</div>' +
+  return '<div class="faixa lim"><div class="fx-t"><b>Dias de 8h24 sem ' + esc(rotAcordo()) + ' valem por decisão provisória do STF.</b>' + (pend ? '<small class="fx-s">' + esc(pend) + '</small>' : '') + '</div>' +
     '<div class="chips rol"><button type="button" class="chip peq" data-act="lim40">Usar 8h por dia (40h)</button><button type="button" class="link" data-act="limacordo">Tenho acordo</button></div></div>';
 }
 function selo3() {
@@ -1471,7 +1508,7 @@ function abrirBase() {
   var fs = (E.leis && Array.isArray(E.leis.fontes)) ? E.leis.fontes : [], pend = (E.leis && typeof E.leis.pendente === 'string') ? E.leis.pendente : '';
   var d = $('#dlg');
   d.innerHTML = '<div class="dlg base" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="conf-cab"><h2 id="dlg-t">Base legal</h2><button type="button" class="x" data-act="dlg-nao" aria-label="Fechar">×</button></div>' +
-    '<ul class="fontes">' + fs.map(function (f) {
+    (E.leis && E.leis.compensacao ? '<p class="comp-base"><b>Compensação de horas:</b> ' + esc(E.leis.compensacao.base) + '</p>' : '') + '<ul class="fontes">' + fs.map(function (f) {
       var u = String((f && f.url) || ''), ok = /^https:\/\//i.test(u);
       return '<li>' + (ok ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(f.nome) + '</a>' : '<span>' + esc(f && f.nome) + '</span>') + (f && f.lido ? ' <small>lido em ' + esc(f.lido) + '</small>' : '') + '</li>';
     }).join('') + '</ul>' + (pend ? '<p class="pendente">' + esc(pend) + '</p>' : '') + '</div>';
@@ -1720,12 +1757,13 @@ function onClick(ev) {
       if (ext.passo === 3) { if (!manual()) gerarTudo({ leve: true }); else recalc3({ topo: true }); } else render(true); break;
     case 'acordo':
       sim.config.acordoColetivo = !sim.config.acordoColetivo; if (!sim.config.acordoColetivo) sim.config.folgasMedia = false;
+      if (sim.config.acordoColetivo) avisoAcordo();
       ext.sujo = true; if (ext.passo === 3) gerarTudo({ leve: true }); else render(true); break;
     case 'folgasmedia':
       sim.config.folgasMedia = !sim.config.folgasMedia; ext.sujo = true;
       if (ext.passo === 3) gerarTudo({ leve: true }); else render(true); break;
     case 'lim40': if (sim.config.horas !== 40) { sim.config.horas = 40; gerarTudo(); } break;
-    case 'limacordo': sim.config.acordoColetivo = true; gerarTudo({ leve: true }); break;
+    case 'limacordo': sim.config.acordoColetivo = true; avisoAcordo(); gerarTudo({ leve: true }); break;
     case 'm-base': fecharMenu(); abrirBase(); break;
     case 'gerar': if (diasAbertos()) ir(3); break;
 
@@ -1752,6 +1790,22 @@ function onClick(ev) {
     case 'ts-copia': { var bx = el.closest('.tsem'); copiarLinha(el.dataset.ctx, bx.dataset.id ? byId(bx.dataset.id) : null); repintarTabela(el.dataset.ctx); break; }
     case 'ts-limpa': { var bx2 = el.closest('.tsem'); limparTabela(el.dataset.ctx, bx2.dataset.id ? byId(bx2.dataset.id) : null); repintarTabela(el.dataset.ctx); break; }
     case 'pn-atual': ui.atualAberto = !ui.atualAberto; renderPainel(); break;
+    case 'curto-menos': ui.curtoMin = !ui.curtoMin; recalc3({}); break;
+    case 'curto-ok': {
+      var rc = null; try { rc = M.semanasCurtas(sim); } catch (e5) { rc = null; }
+      ext.curtoOculto = rc ? rc.casos : 0; ui.curtoMin = false; recalc3({}); break;
+    }
+    case 'curto-min': {
+      var rc2 = null; try { rc2 = M.semanasCurtas(sim); } catch (e6) { rc2 = null; }
+      var dw = rc2 && rc2.dows.length ? rc2.dows[0] : ui.curtoDow;
+      if (dw == null) break;
+      ui.curtoDow = dw;
+      var np3 = sim.funcionarios.filter(temNome).length, cur3 = 1;
+      try { cur3 = M.minimoDia(sim, dw); } catch (x3) { cur3 = 1; }
+      if (!Array.isArray(sim.empresa.minimo) || sim.empresa.minimo.length !== 7) sim.empresa.minimo = [null, null, null, null, null, null, null];
+      sim.empresa.minimo[dw] = Math.max(0, Math.min(np3, cur3 + (+v)));
+      ext.sujo = true; gerarTudo({ leve: true }); break;
+    }
     case 'ajuste': sim.config.ajuste = v; recalc3({}); break;
     case 'sim40': sim.config.horas = 40; gerarTudo(); break;
     case 'semanas':

@@ -217,7 +217,7 @@
     if (!d.t) return 'FOLGA';
     var lim = par.acordo ? par.limAmp : par.limDia;
     var interv = d.si != null && d.ri != null ? mod1(d.ri - d.si) : 0;
-    if (d.h > lim / 24 + 0.0001) return (!par.acordo && d.h <= par.limAmp / 24 + 0.0001) ? 'DEPENDE DE ACT/CCT' : 'ACIMA DO LIMITE DIÁRIO';
+    if (d.h > lim / 24 + 0.0001) return (!par.acordo && d.h <= par.limAmp / 24 + 0.0001) ? 'DEPENDE DE ACORDO' : 'ACIMA DO LIMITE DIÁRIO';
     if (d.h > 6 / 24 + 0.0001 && interv < INT_MIN / 24 - 0.0001) return 'INTERVALO MENOR QUE 1h';
     if (d.h > 4 / 24 + 0.0001 && d.h <= 6 / 24 + 0.0001 && interv < INT_CURTO_MIN / 1440 - 0.0001) return 'INTERVALO MENOR QUE 15min';
     if (ant.t) return mod1(d.e - ant.s) < INTERJ_H / 24 - 0.0001 ? 'INTERJORNADA MENOR QUE 11h' : 'OK';
