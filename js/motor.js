@@ -147,7 +147,7 @@
     fun.push({ aberto: false, abre: 480, fecha: 1080 });
     return {
       versao: 1,
-      empresa: { nome: '', cnpj: '', ramo: 'comercio', feriados: 'fecha', funcionamento: fun, pico: [], minimo: [null, null, null, null, null, null, null] },
+      empresa: { nome: '', cnpj: '', ramo: 'comercio', feriados: 'fecha', funcionamento: fun, pico: [], minimo: [null, null, null, null, null, null, null], turnos: [] },
       config: { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: false, ajuste: 'saida', folgasMedia: false },
       funcionarios: []
     };
@@ -157,7 +157,7 @@
     parcial = parcial || {};
     var f = {
       id: 'f' + Date.now().toString(36) + (seqId++),
-      nome: '', cargo: '', grupo: '', salario: 0, mulher: false, menor: false,
+      nome: '', cargo: '', grupo: '', turno: '', salario: 0, mulher: false, menor: false,
       atual: copiaDias(presets[0].dias),
       base: null, fixos: {}, folgaPref: [], escala: '', travas: {}
     };
@@ -377,11 +377,19 @@
   }
   function chaveGrupo(f) { return norm(nomeGrupo(f)); }
 
+  function nomeTurno(sim, f) {
+    var ts = (sim.empresa && sim.empresa.turnos) || [];
+    if (!f.turno) return '';
+    for (var i = 0; i < ts.length; i++) if (ts[i].id === f.turno) return ts[i].nome || ('Turno ' + (i + 1));
+    return '';
+  }
+
   function agrupar(sim) {
     var mapa = {}, ordem = [];
     sim.funcionarios.forEach(function (f) {
-      var k = chaveGrupo(f);
-      if (!mapa[k]) { mapa[k] = { nome: nomeGrupo(f), membros: [] }; ordem.push(k); }
+      var tn = nomeTurno(sim, f);
+      var k = chaveGrupo(f) + '\u0001' + (tn ? f.turno : '');
+      if (!mapa[k]) { mapa[k] = { nome: nomeGrupo(f), turno: tn ? f.turno : '', turnoNome: tn, rotulo: nomeGrupo(f) + (tn ? ' (' + tn + ')' : ''), membros: [] }; ordem.push(k); }
       mapa[k].membros.push(f);
     });
     return ordem.map(function (k) { return mapa[k]; });
@@ -861,7 +869,7 @@
         if (!g.membros.some(function (f) { return trabalha(f, i); })) dias.push(i);
       }
       if (!dias.length) return;
-      nova(geral, 'aviso', 'cobertura', g.nome + ' sem ninguém em ' + dias.length + (dias.length === 1 ? ' dia (' : ' dias (') + listaDatas(dias) + ')', { idx: dias[0] }, '');
+      nova(geral, 'aviso', 'cobertura', g.rotulo + ' sem ninguém em ' + dias.length + (dias.length === 1 ? ' dia (' : ' dias (') + listaDatas(dias) + ')', { idx: dias[0] }, '');
     });
 
     if (liminar) {
@@ -881,7 +889,7 @@
 
   function resumo(sim) {
     var W = sim.config.semanas, N = 7 * W;
-    var porFunc = {}, cobertura = rep(N, function () { return 0; }), coberturaGrupo = {};
+    var porFunc = {}, cobertura = rep(N, function () { return 0; }), coberturaGrupo = {}, coberturaTurno = {};
     var tAtual = 0, tProp = 0, folha = 0, somaPesos = 0, somaPond = 0, somaSimples = 0, nSimples = 0;
 
     sim.funcionarios.forEach(function (f) {
@@ -908,10 +916,16 @@
       g.membros.forEach(function (f) {
         for (var i = 0; i < N; i++) if (trabalhaReal(sim, f, i)) { arr[i]++; cobertura[i]++; }
       });
-      coberturaGrupo[g.nome] = arr;
+      coberturaGrupo[g.turno ? g.rotulo : g.nome] = arr;
+      if (g.turno) {
+        if (!coberturaTurno[g.turno]) coberturaTurno[g.turno] = rep(N, function () { return 0; });
+        for (var j = 0; j < N; j++) coberturaTurno[g.turno][j] += arr[j];
+      }
     });
+    var temTurnos = ((sim.empresa && sim.empresa.turnos) || []).length > 0;
 
     return {
+      coberturaTurno: temTurnos ? coberturaTurno : undefined,
       porFunc: porFunc,
       total: {
         atualMin: tAtual, propostaMin: tProp, reducaoMin: tAtual - tProp,
@@ -922,6 +936,37 @@
       cobertura: cobertura,
       coberturaGrupo: coberturaGrupo
     };
+  }
+
+  /* ---------- reforço de equipe ---------- */
+
+  function reforco(sim) {
+    var fechados = 0, d;
+    for (d = 0; d < 7; d++) if (!diaEmp(sim, d).aberto) fechados++;
+    var diasTrab = 7 - Math.max(2, fechados);
+    var semanal = limites(sim).semanal;
+    var faltamTot = 0, custo = 0;
+    var porGrupo = agrupar(sim).map(function (g) {
+      var dp = 0, minHoje = 0, ss = 0, ns = 0;
+      g.membros.forEach(function (f) {
+        for (var k = 0; k < 7; k++) {
+          var t = (f.atual || [])[k];
+          if (!valido(t)) continue;
+          minHoje += minutosTurno(t, sim).computado;
+          if (diaEmp(sim, k).aberto) dp++;
+        }
+        if (+f.salario > 0) { ss += +f.salario; ns++; }
+      });
+      var hoje = g.membros.length, precisa = hoje, faltam = 0;
+      if (dp > 0 && diasTrab > 0) {
+        precisa = Math.max(Math.ceil(dp / diasTrab), semanal > 0 ? Math.ceil(minHoje / semanal) : 0);
+        faltam = Math.max(0, precisa - hoje);
+      }
+      var sm = ns ? ss / ns : 0;
+      faltamTot += faltam; custo += faltam * sm;
+      return { grupo: g.nome, turno: g.turno, hoje: hoje, precisa: precisa, faltam: faltam, salarioMedio: sm };
+    });
+    return { faltam: faltamTot, custoMes: custo, porGrupo: porGrupo };
   }
 
   /* ---------- sugestão de 40h ---------- */
@@ -977,7 +1022,7 @@
     novaSim: novaSim, novoFunc: novoFunc, presets: presets,
     datas: datas, feriado: feriado, limites: limites, minutosTurno: minutosTurno,
     metaSemanal: metaSemanal, semana: semana, turnoDoDia: turnoDoDia, propostaInicial: propostaInicial,
-    gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
+    reforco: reforco, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
     nomeGrupo: nomeGrupo, chaveGrupo: chaveGrupo, feriadoFechado: feriadoFechado, feriadosNoPeriodo: feriadosNoPeriodo
   };
 })();

@@ -158,6 +158,7 @@
       nome: texto(ler(f, 'nome'), limites.nome),
       cargo: texto(ler(f, 'cargo'), limites.texto),
       grupo: texto(ler(f, 'grupo'), limites.texto),
+      turno: texto(ler(f, 'turno'), 12).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8),
       salario: (typeof sal === 'number' && isFinite(sal) && sal >= 0 && sal <= limites.salarioMax) ? sal : 0,
       mulher: ler(f, 'mulher') === true,
       menor: ler(f, 'menor') === true,
@@ -196,10 +197,27 @@
     semanas = inteiro(semanas) ? Math.max(limites.semanasMin, Math.min(limites.semanasMax, semanas)) : limites.semanasMin;
     var folgas = ler(cfg, 'folgas'), ajuste = ler(cfg, 'ajuste'), modo = ler(cfg, 'modo');
 
+    var tIn = ler(emp, 'turnos'), turnos = [], idsT = {};
+    if (ehArr(tIn)) {
+      itens(tIn, 4).forEach(function (t) {
+        if (!ehObj(t)) return;
+        var tid = texto(ler(t, 'id'), 12).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+        if (!tid || idsT[tid]) { var n = 1; while (idsT['t' + n]) n++; tid = 't' + n; }
+        idsT[tid] = 1;
+        var dIn = ler(t, 'dias'), da = ehArr(dIn) ? itens(dIn, 7) : [], dias = [];
+        for (var q = 0; q < 7; q++) dias.push(turno(da[q]));
+        turnos.push({ id: tid, nome: texto(ler(t, 'nome'), 30), dias: dias });
+      });
+    }
+
     var fl = ler(raw, 'funcionarios'), lista = [], usados = {}, contador = { n: 0 };
     if (ehArr(fl)) {
       itens(fl, limites.funcionarios).forEach(function (f) {
-        if (ehObj(f)) lista.push(limparFunc(f, semanas, usados, contador));
+        if (ehObj(f)) {
+          var lf = limparFunc(f, semanas, usados, contador);
+          if (lf.turno && !idsT[lf.turno]) lf.turno = '';
+          lista.push(lf);
+        }
       });
     }
 
@@ -212,7 +230,8 @@
         feriados: ler(emp, 'feriados') === 'abre' ? 'abre' : 'fecha',
         funcionamento: fun,
         pico: dows(ler(emp, 'pico')),
-        minimo: minimos(ler(emp, 'minimo'))
+        minimo: minimos(ler(emp, 'minimo')),
+        turnos: turnos
       },
       config: {
         horas: (horas === 40 || horas === 42) ? horas : 42,

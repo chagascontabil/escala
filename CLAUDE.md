@@ -22,6 +22,7 @@ Sistema para o empresário leigo simular a escala da equipe após o fim do 6x1 (
 | `js/motor.js` | motor puro (sem DOM): tempo, geração da escala, validação, resumo |
 | `js/importar.js` | leitura do relatório da equipe (xlsx/xls/csv/pdf) |
 | `js/exportar.js` | exportação para Excel e impressão/PDF |
+| `js/relatorio-xlsx.js`, `js/relatorio-modelo.js` (+ `modelo/gerar_relatorio_modelo.py`) | gravador do relatório .xlsx no modelo do escritório (OOXML direto, com estilos) e as partes fixas do modelo embutidas (arquivo gerado; sem dados de cliente) |
 | `js/seguranca.js` | saneamento de dados, limites e criptografia do arquivo salvo |
 | `js/erros.js` | registro de erros e de violações de CSP (primeiro script da página) |
 | `css/impressao.css` | layout de impressão/PDF |
@@ -183,6 +184,30 @@ Escala.exportar.salvar(sim) → baixa .json da simulação      Escala.exportar.
 3. **Escala** — resultado imediato: selo de conformidade, alternador **42h | 40h**, 3–4 números-resumo (horas da equipe antes→depois, valor da hora, situação), grade de semanas × funcionários (clicar numa célula alterna trabalho/folga e revalida na hora; linha de cobertura por dia), painel do funcionário (horários por dia, comparação atual × proposta, pendências com a base legal), exportar (PDF/Excel) e salvar.
 
 **Modo manual** (`config.modo = 'manual'`, alternador Automática | Manual no passo 3): equivale à planilha antiga. A interface nunca chama `gerar`; o usuário digita, por funcionário, a jornada de hoje (`f.atual`) e a proposta por dia da semana (`f.fixos[dow]`; dia sem horário = folga em todas as semanas) e pode alternar células da grade. O motor continua conferindo e calculando tudo em tempo real. Ao entrar no manual, a escala automática atual vira o ponto de partida (nada se perde); voltar ao automático refaz a escala (com confirmação).
+
+## Contratos novos (14/12/2026)
+
+**Privacidade (o repositório é PÚBLICO):** arquivos reais de clientes (pasta `Z:\EMPRESAS\...`, `Z:\HESLEY\...`) só podem ser LIDOS no lugar onde estão. Nunca copiar para o projeto, nem nomes/CNPJ/salários reais em testes, exemplos, comentários ou modelos embutidos — fixtures sempre com dados fictícios no mesmo layout.
+
+**Turnos diferentes na mesma equipe** (comum em supermercado):
+```js
+empresa.turnos = [ { id: 't1', nome: 'Manhã', dias: [Turno|null ×7] }, … ]   // 0 a 4; vazio = todos no mesmo horário
+funcionario.turno = 't1' | ''                                               // id do turno; '' = horário único
+```
+Ao atribuir um turno, a interface copia `dias` para `f.atual` e chama `propostaInicial`. No motor, o rodízio de folgas equilibra por **grupo + turno** (cada turno mantém sua cobertura); `resumo.coberturaTurno = { idTurno: [n ×7*semanas] }`. `limpar` saneia os dois campos.
+
+**Reforço de equipe** — `Escala.motor.reforco(sim) → { faltam, custoMes, porGrupo: [{ grupo, turno, hoje, precisa, faltam, salarioMedio }] }`: quantas pessoas a mais cada grupo (+turno) precisa para manter, em todos os dias, a mesma quantidade de gente que trabalha hoje (`f.atual`). `precisa = max(teto(dias-pessoa de hoje ÷ dias de trabalho por pessoa na nova escala), teto(minutos de hoje ÷ metaSemanal))`; `faltam = max(0, precisa − hoje)`. Sem `f.atual` preenchida → `faltam = 0`.
+
+**Escritório** — `Escala.leis.escritorio = { nome: 'Chagas Contábil', email: '' }` (e-mail a definir; vazio = o botão abre o e-mail sem destinatário).
+
+**Exportação nova** (`Escala.exportar`):
+```
+arquivoExcel(sim) → Promise<File>      // o mesmo .xlsx de excel(sim), sem baixar (para 'Enviar ao escritório')
+dominio(sim) → baixa 'Jornadas para a contabilidade.xlsx'   // também é a aba 'CONTABILIDADE' do relatório (o nome 'Domínio' nunca aparece para o usuário: quem usa é o cliente)
+```
+O relatório (Excel e PDF) segue o modelo padrão do escritório: abas LEIA-ME, PARAMETROS, SIMULACAO 5x2 (um bloco por funcionário/grupo de mesmo horário: jornada atual × proposta 5x2, com verificação), REVEZAMENTO (T/F por dia) e FUNCIONARIOS, mais a aba CONTABILIDADE. Aba CONTABILIDADE: quadro 'Horários a cadastrar' (código H1, H2…, entrada, saída p/ intervalo, retorno, saída, horas/dia — um por horário distinto) e quadro 'Funcionários' (nome, cargo, turno, jornada semanal, horas/mês = divisor, horário de cada dia da semana pelo código, folgas: dias fixos ou 'rodízio').
+
+**Histórico local** — `localStorage['escala.historico']`: até 20 simulações `{ id, nome, quando, sim }` (saneadas por `limpar`; mesma expiração de 30 dias). Menu 'Minhas simulações' e lista 'Continuar' na primeira tela. `localStorage['escala.tutorial']` marca o tutorial como visto ao concluir, pular ou fechar.
 
 ## Segurança (obrigatório em todo o código)
 

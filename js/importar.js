@@ -250,7 +250,7 @@
   S('tipo', ['tipo salario', 'tipo de salario', 'tipo pagamento', 'tipo de pagamento', 'forma de pagamento', 'tp salario', 'tipo de remuneracao']);
   S('sexo', ['sexo', 'genero']);
   S('nascimento', ['nascimento', 'nasc', 'data nasc', 'dt nasc', 'data de nascimento', 'dt nascimento', 'data nascimento']);
-  S('horas', ['horas semanais', 'horas', 'hrs', 'horas mes', 'horas mensais', 'h mensais', 'carga horaria', 'carga hor', 'jornada', 'horas semana', 'hs semanais', 'hs mensais', 'hs mes']);
+  S('horas', ['horas por semana', 'horas p semana', 'hs por semana', 'horas na semana', 'carga horaria semanal', 'jornada semanal', 'horas semanais', 'horas', 'hrs', 'horas mes', 'horas mensais', 'h mensais', 'carga horaria', 'carga hor', 'jornada', 'horas semana', 'hs semanais', 'hs mensais', 'hs mes']);
   S('horario', ['horario', 'horario de trabalho', 'horario trabalho', 'jornada de trabalho', 'turno', 'escala', 'expediente']);
   S('ent', ['entrada', 'hora entrada', 'entrada 1', 'ent', 'hora de entrada', '1 entrada', 'entrada manha']);
   S('si', ['saida almoco', 'saida intervalo', 'intervalo saida', 'inicio intervalo', 'saida 1', '1 saida', 'saida para almoco', 'saida refeicao', 'inicio almoco', 'almoco saida']);
@@ -274,6 +274,12 @@
       if (!c.split(' ').some(function (w) { return PALAVRAS[w] === 1; })) continue;
       if (RE_BLOQ_NOME.test(c)) continue;
       var best = null;
+      // 'Horário (entrada / intervalo / saída)': um título só, com o horário inteiro
+      if (/(^| )(horario|jornada|expediente)( |$)/.test(c) && (c.match(/(^| )(entrada|saida|intervalo|retorno|almoco)( |$)/g) || []).length >= 2) {
+        var cu = res.horario;
+        if (!cu || 5000 > cu.sc) res.horario = { col: j, sc: 5000, ex: false };
+        continue;
+      }
       for (var k = 0; k < SINS.length; k++) {
         var e = SINS[k], ex = c === e.s;
         var ct = !SO_EXATO[e.s] && (' ' + c + ' ').indexOf(' ' + e.s + ' ') >= 0;
@@ -760,10 +766,299 @@
     return res;
   }
 
+
+  /* ---------- grade semanal (dias nas colunas, pessoas nas linhas) ---------- */
+  var RE_DIA = /^(dom|domingo|seg|segunda|ter|terca|qua|quarta|qui|quinta|sex|sexta|sab|sabado)( feira)?( \d{1,2}( \d{1,2}( \d{2,4})?)?)?$/;
+  function ehDia(c) {
+    var t = txt(c);
+    if (!t || t.length > 24) return false;
+    return RE_DIA.test(norm(t)) || /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(t);
+  }
+  var PALAVRAS_GRADE = { t: 1, f: 1, x: 1, d: 1, fo: 1, folga: 1, dsr: 1, trab: 1, trabalho: 1, descanso: 1, feriado: 1, ferias: 1, off: 1, compensado: 1, compensacao: 1, atestado: 1, falta: 1, fer: 1 };
+  // valor de uma célula da grade: 'faixa' (horário de trabalho), 'palavra' (T, F, Folga, DSR…), 'hora' (um horário só) ou null
+  var RE_CODIGO = /^[A-Za-z]{1,3}\d{1,3}$/;
+  function tipoGrade(c, cod) {
+    var t = txt(c);
+    if (!t || t.length > 40) return null;
+    if (cod && cod[t.toUpperCase()]) return 'faixa';
+    if (RE_CODIGO.test(t)) return 'palavra';
+    if (/^\d{1,2}[:hH]\d{2}$/.test(t)) return 'hora';
+    var v = temposDe(t);
+    if ((v.length === 2 || v.length === 4) && (/[:hH]/.test(t) || /^\d{3,4}\s*[-–]\s*\d{3,4}$/.test(t))) return 'faixa';
+    var n = norm(t);
+    if (PALAVRAS_GRADE[n.split(' ')[0]] && n.split(' ').length <= 3) return 'palavra';
+    return null;
+  }
+  function chaveTurno(t) { return t.e + '|' + t.si + '|' + t.ri + '|' + t.s; }
+  function horaTxt(m) { m = m % 1440; return p2(Math.floor(m / 60)) + ':' + p2(m % 60); }
+  function textoTurno(t) {
+    return t.si != null ? horaTxt(t.e) + ' ' + horaTxt(t.si) + ' ' + horaTxt(t.ri) + ' ' + horaTxt(t.s) : horaTxt(t.e) + ' ' + horaTxt(t.s);
+  }
+  var CAMPOS_EXTRA = [['grupo', 'Setor'], ['salario', 'Salário'], ['sexo', 'Sexo'], ['nascimento', 'Nascimento']];
+  // m: matriz com dias nas colunas. Devolve matriz [Nome, Cargo, …, Horário] (uma linha por pessoa) ou null
+  function gradeParaMatriz(m) {
+    var pessoas = {}, ordem = [], blocos = 0, hdrOk = false;
+    var cab = null, cod = {}, ncod = 0;
+    // legenda de horários por código (H1 = 08:00 11:00 12:36 18:00)
+    m.forEach(function (row) {
+      var ne = (row || []).map(txt).filter(function (x) { return x !== ''; });
+      if (ne.length < 3 || !RE_CODIGO.test(ne[0])) return;
+      var tm = ne.slice(1).filter(function (x) { return /^\d{1,2}:\d{2}$/.test(x); });
+      var tt = tm.length === 2 || tm.length === 4 ? montaTurno(temposDe(tm.join(' '))) : null;
+      if (tt) { cod[ne[0].toUpperCase()] = tt; ncod++; }
+    });
+    for (var r = 0; r < m.length; r++) {
+      var row = m[r] || [], dias = [];
+      for (var j = 0; j < row.length; j++) if (ehDia(row[j])) dias.push(j);
+      if (dias.length >= 5 && row.filter(function (c, k) { return dias.indexOf(k) < 0 && txt(c) !== '' && !ehDia(c); }).length <= 12) {
+        // cabeçalho de dias: título dos campos à esquerda/direita
+        var hr = row.map(function (c, k) { return dias.indexOf(k) >= 0 ? '' : c; });
+        cab = { dias: dias, mp: mapa(hr), first: dias[0] };
+        blocos++;
+        continue;
+      }
+      if (!cab) continue;
+      var nd = cab.dias.length, minG = Math.max(3, Math.ceil(nd / 2)), g = 0, faixas = [];
+      cab.dias.forEach(function (j) {
+        var tp = tipoGrade(row[j], cod);
+        if (tp) g++;
+        if (tp === 'faixa') { var tt = cod[txt(row[j]).toUpperCase()] || montaTurno(temposDe(row[j])); if (tt) faixas.push(tt); }
+      });
+      if (g < minG) continue;
+      var mp = cab.mp, ncol, ccol;
+      var esq = [];
+      for (var q = 0; q < cab.first; q++) if (txt(row[q]) !== '' && !ehCodigo(row[q])) esq.push(q);
+      if (mp.nome && mp.nome.col != null && mp.nome.col !== undefined) { ncol = mp.nome.col; ccol = mp.cargo ? mp.cargo.col : null; hdrOk = true; }
+      else { ncol = esq.length ? esq[0] : null; ccol = esq.length > 1 ? esq[1] : null; }
+      if (ncol == null) continue;
+      var nome = limpaCodigo(txt(row[ncol]));
+      if (!nomeFrouxo(nome) || RE_RUIDO.test(sem(nome)) || rotuloExato(nome)) continue;
+      var k = norm(nome);
+      var P = pessoas[k];
+      if (!P) { P = pessoas[k] = { nome: nome, cargo: '', turnos: {}, extras: {}, n: 0 }; ordem.push(P); }
+      if (!P.cargo && ccol != null && txt(row[ccol]) !== '') P.cargo = txt(row[ccol]);
+      CAMPOS_EXTRA.forEach(function (ce) {
+        var mc = mp[ce[0]];
+        if (mc && !P.extras[ce[0]] && txt(row[mc.col]) !== '') P.extras[ce[0]] = txt(row[mc.col]);
+      });
+      faixas.forEach(function (t) { var ch = chaveTurno(t); (P.turnos[ch] = P.turnos[ch] || { t: t, n: 0 }).n++; });
+      P.n++;
+    }
+    if (ordem.length < 2) return null;
+    var extras = CAMPOS_EXTRA.filter(function (ce) { return ordem.some(function (P) { return P.extras[ce[0]]; }); });
+    var out = [['Nome', 'Cargo'].concat(extras.map(function (ce) { return ce[1]; }), ['Horário'])];
+    ordem.forEach(function (P) {
+      var best = null;
+      Object.keys(P.turnos).forEach(function (ch) { if (!best || P.turnos[ch].n > best.n) best = P.turnos[ch]; });
+      out.push([P.nome, P.cargo].concat(extras.map(function (ce) { return P.extras[ce[0]] || ''; }), [best ? textoTurno(best.t) : '']));
+    });
+    out._grade = { blocos: blocos, titulos: hdrOk };
+    return out;
+  }
+  // PDF: reconstrói as linhas [esquerda…, dias…] das grades semanais (a linha do nome pode ficar alguns pontos acima/abaixo da linha de horários)
+  function gradePdf(pgs) {
+    var out = [];
+    pgs = pgs.map(function (lin) {   // usa os trechos originais do PDF (células coladas por pouco espaço seriam juntadas)
+      return lin.map(function (l) {
+        var cels = [];
+        l.cels.forEach(function (c) { (c.its || [c]).forEach(function (t) { cels.push({ s: t.s, x: t.x, fim: t.x + (t.w || String(t.s).length * 5), y: t.y != null ? t.y : l.y }); }); });
+        return { y: l.y, cels: cels };
+      });
+    });
+    pgs.forEach(function (lin) {   // legenda de códigos de horário (H1 | Seg–Sex | 08:00 | 11:00 …)
+      lin.forEach(function (l) {
+        if (l.cels.length >= 4 && RE_CODIGO.test(l.cels[0].s) && l.cels.filter(function (c) { return /^\d{1,2}:\d{2}$/.test(c.s); }).length >= 2) {
+          out.push(l.cels.map(function (c) { return c.s; }));
+        }
+      });
+    });
+    pgs.forEach(function (lin) {
+      var hs = [];
+      lin.forEach(function (l, i) { var d = l.cels.filter(function (c) { return ehDia(c.s); }); if (d.length >= 5) hs.push({ i: i, d: d }); });
+      hs.forEach(function (h, hi) {
+        var fim = hi + 1 < hs.length ? hs[hi + 1].i : lin.length;
+        var dcols = h.d.slice().sort(function (a, b) { return a.x - b.x; });
+        var x0 = dcols[0].x, xN = dcols[dcols.length - 1].fim;
+        var esqT = lin[h.i].cels.filter(function (c) { return c.fim <= x0 + 2 && !ehDia(c.s); }).sort(function (a, b) { return a.x - b.x; });
+        var dir = lin[h.i].cels.filter(function (c) { return c.x >= xN - 2 && !ehDia(c.s); });
+        function colEsq(c) {
+          var best = 0, bd = Infinity;
+          esqT.forEach(function (t, k) {
+            var d = Math.max(t.x - c.fim, c.x - t.fim, 0);
+            if (d < bd) { bd = d; best = k; }
+          });
+          return best;
+        }
+        var nE = esqT.length;
+        var linhas = [], gridYs = [];
+        for (var i = h.i + 1; i < fim; i++) {
+          var cels = lin[i].cels, esq = [], vals = dcols.map(function () { return ''; }), g = 0;
+          cels.forEach(function (c) {
+            if (c.fim <= x0 + 2) { esq.push(c); return; }
+            if (c.x > xN + 2) return;
+            var bk = -1, bs = -Infinity;
+            dcols.forEach(function (d, k) {
+              var ov = Math.min(d.fim, c.fim) - Math.max(d.x, c.x);
+              if (ov > bs) { bs = ov; bk = k; }
+            });
+            if (bk >= 0) vals[bk] = vals[bk] ? vals[bk] + ' ' + c.s : c.s;
+          });
+          vals.forEach(function (v) { if (tipoGrade(v)) g++; });
+          linhas.push({ y: lin[i].y, esq: esq, vals: vals, g: g });
+          if (g >= 3) gridYs.push(lin[i].y);
+        }
+        var difs = [];
+        for (var q = 1; q < gridYs.length; q++) difs.push(gridYs[q - 1] - gridYs[q]);
+        var pitch = mediana(difs, 22), usadas = {};
+        linhas.forEach(function (L, idx) {
+          if (L.g < 3) return;
+          var esq = L.esq;
+          if (!esq.length) {
+            var bi = -1, bd = pitch * 0.6;
+            linhas.forEach(function (N, k) {
+              if (N.g >= 3 || !N.esq.length || usadas[k]) return;
+              var d = Math.abs(N.y - L.y);
+              if (d <= bd) { bd = d; bi = k; }
+            });
+            if (bi >= 0) { usadas[bi] = 1; esq = linhas[bi].esq; }
+          }
+          L.row = esq;
+        });
+        var cabRow = esqT.map(function (t) { return t.s; }).concat(dcols.map(function (d) { return d.s; }));
+        var nesq = Math.max(nE, 2);
+        while (cabRow.length < nesq + dcols.length) cabRow.splice(Math.max(0, cabRow.length - dcols.length), 0, '');
+        out.push(cabRow);
+        linhas.forEach(function (L) {
+          if (!L.row) return;
+          var left = []; for (var k = 0; k < nesq; k++) left.push('');
+          var cs = L.row.slice().sort(function (a, b) { return a.x - b.x; });
+          cs.forEach(function (c, idx) {
+            var k = nE ? colEsq(c) : Math.min(idx, nesq - 1);
+            left[k] = left[k] ? left[k] + ' ' + c.s : c.s;
+          });
+          out.push(left.concat(L.vals));
+        });
+      });
+    });
+    return out.some(function (rw) { return rw.some(ehDia); }) ? out : null;
+  }
+
+
+  /* ---------- blocos "rótulo | valor" por funcionário/grupo (planilha de simulação) ---------- */
+  var RE_ROT_NOME = /^(funcionario s?|funcionarios|colaborador(es| a)?|empregado s?|empregados|nomes?|trabalhador(es)?)( grupo.*)?$/;
+  var RE_ROT_CARGO = /^(cargo( funcao)?|funcao|cargo ou funcao)$/;
+  var RE_ROT_SAL = /^salario( r| mensal| base)?$/;
+  function rotuloBloco(c) {
+    var n = norm(c);
+    if (!n || n.length > 40) return null;
+    if (RE_ROT_NOME.test(n)) return 'nome';
+    if (RE_ROT_CARGO.test(n)) return 'cargo';
+    if (RE_ROT_SAL.test(n)) return 'salario';
+    return null;
+  }
+  function blocosParaMatriz(m) {
+    var ini = [];
+    for (var r = 0; r < m.length; r++) {
+      var rot = {}, row = m[r] || [];
+      for (var j = 0; j < row.length; j++) { var k = rotuloBloco(row[j]); if (k && rot[k] == null) rot[k] = j; }
+      if (rot.nome != null && rot.cargo != null) ini.push({ r: r, rot: rot });
+    }
+    if (!ini.length) return null;
+    // cabeçalho de tabela comum também tem 'Colaborador' e 'Função' na mesma linha: só vale como bloco se vier a tabela de jornada logo abaixo
+    // (Entrada | Saída | Retorno | Saída) ou se o mesmo bloco se repetir com o valor ao lado do rótulo
+    function temJornada(b) {
+      for (var r2 = b.r + 1; r2 < Math.min(m.length, b.r + 12); r2++) {
+        var h = m[r2] || [];
+        for (var j2 = 0; j2 < h.length; j2++) if (norm(h[j2]) === 'entrada' && /saida/.test(norm(h[j2 + 1])) && /retorno|volta/.test(norm(h[j2 + 2]))) return true;
+      }
+      return false;
+    }
+    function valorAoLado(b) {
+      var row = m[b.r], c = b.rot.nome, v = row[c + 1];
+      return txt(v) !== '' && !rotuloBloco(v) && !Object.keys(mapa([txt(v)])).length && nomeFrouxo(v);
+    }
+    if (!ini.some(temJornada) && !(ini.length >= 2 && ini.every(valorAoLado))) return null;
+    var pessoas = [], vistos = {};
+    ini.forEach(function (b, bi) {
+      var row = m[b.r], fimR = bi + 1 < ini.length ? ini[bi + 1].r : Math.min(m.length, b.r + 30);
+      function valor(campo) {
+        var c = b.rot[campo];
+        if (c == null) return '';
+        for (var j = c + 1; j < row.length; j++) {
+          if (rotuloBloco(row[j])) break;
+          if (txt(row[j]) !== '') return txt(row[j]);
+        }
+        var nx = m[b.r + 1];
+        if (nx && b.r + 1 < fimR && txt(nx[c]) !== '' && !rotuloBloco(nx[c]) && !/^jornada/.test(norm(nx[c]))) return txt(nx[c]);
+        return '';
+      }
+      var nomes = valor('nome'), cargo = valor('cargo'), sal = valor('salario');
+      if (!nomes) return;
+      // jornada atual: 1ª tabela Entrada | Saída p/ intervalo | Retorno | Saída
+      var turnos = {}, melhor = null;
+      for (var r2 = b.r + 1; r2 < fimR && !melhor; r2++) {
+        var h = m[r2] || [], ce = -1;
+        for (var j2 = 0; j2 < h.length; j2++) if (norm(h[j2]) === 'entrada') { ce = j2; break; }
+        if (ce < 0 || !/saida/.test(norm(h[ce + 1])) || !/retorno|volta/.test(norm(h[ce + 2])) || !/saida/.test(norm(h[ce + 3]))) continue;
+        for (var r3 = r2 + 1; r3 < Math.min(fimR, r2 + 8); r3++) {
+          var d = m[r3] || [];
+          var tx = [d[ce], d[ce + 1], d[ce + 2], d[ce + 3]].map(function (x) { return txt(x); });
+          if (!/^\d{1,2}[:hH]\d{2}/.test(tx[0])) continue;
+          var t = montaTurno(temposDe(tx.filter(function (x) { return x !== ''; }).join(' ')));
+          if (t) { var ch = chaveTurno(t); (turnos[ch] = turnos[ch] || { t: t, n: 0 }).n++; }
+        }
+        Object.keys(turnos).forEach(function (ch) { if (!melhor || turnos[ch].n > melhor.n) melhor = turnos[ch]; });
+        break;
+      }
+      nomes.split(/[;\n]+/).forEach(function (nm) {
+        nm = txt(nm);
+        var k = norm(nm);
+        if (!nomeFrouxo(nm) || vistos[k]) return;
+        vistos[k] = 1;
+        pessoas.push([nm, cargo, sal, melhor ? textoTurno(melhor.t) : '']);
+      });
+    });
+    if (pessoas.length < 1) return null;
+    var out = [['Nome', 'Cargo', 'Salário', 'Horário']].concat(pessoas);
+    out._grade = { blocos: ini.length, titulos: true, porBloco: true };
+    return out;
+  }
+  function matrizEspecial(m) { return blocosParaMatriz(m) || gradeParaMatriz(m); }
+
   function limpaSaida(r) { delete r._ratio; return r; }
+  // 'COLABORADOR/FUNÇÃO' numa coluna só, com 'NOME / CARGO' em cada linha: separa em duas colunas
+  function separaNomeCargo(m) {
+    for (var r = 0; r < Math.min(m.length, 15); r++) {
+      var mp = mapa(m[r] || []);
+      if (!(mp.nome && (mp.cargo ? mp.cargo.col === mp.nome.col : /(^| )(funcao|cargo)( |$)/.test(norm(m[r][mp.nome.col]))))) continue;
+      var c = mp.nome.col, nc = larguraDe(m), n = 0, i;
+      for (i = r + 1; i < m.length; i++) if (/\S\s*\/\s*\S|\s[-–—]\s/.test(txt(m[i][c]))) n++;
+      if (n < 2) return m;
+      var res = m.map(function (row, k) {
+        row = row.slice(); while (row.length < nc) row.push('');
+        if (k === r) { row[c] = 'Colaborador'; row.push('Função'); }
+        else if (k > r) {
+          var t = txt(row[c]), mm = /^(.+?)\s+[\/–—-]\s+(.+)$/.exec(t) || /^([^\/]+?)\s*\/\s*(.+)$/.exec(t);
+          if (mm) { row[c] = mm[1].trim(); row.push(mm[2].trim()); } else row.push('');
+        } else row.push('');
+        return row;
+      });
+      return res;
+    }
+    return m;
+  }
   function tabela(matriz, mapaExp) {
     var m = limita((matriz || []).filter(Array.isArray)).m;
+    if (!mapaExp) m = separaNomeCargo(m);
     if (mapaExp && typeof mapaExp === 'object') return limpaSaida(aplicaMapa(m, mapaExp));
+    var gm = matrizEspecial(m);
+    if (gm) {
+      var rg = limpaSaida(modoTabela(gm));
+      if (rg.linhas.length >= 1) {
+        if (!gm._grade.titulos) rg.confianca = 'baixa';
+        return rg;
+      }
+    }
     var a = modoTabela(m), b = modoFicha(m);
     var aRotulos = a.linhas.some(function (l) { return rotuloExato(l.nome); });   // "Cargo", "Salário" lidos como nomes = é ficha
     var na = aRotulos ? 0 : a.linhas.length;
@@ -883,13 +1178,45 @@
     // abas: [{ nome, matriz, res }]; escolhe a que rende mais pessoas
     var melhor = 0;
     var visiveis = abas.some(function (a) { return !a.oculta && a.res.linhas.length > 0; });
+    // blocos "rótulo | valor" por funcionário são estrutura certa: valem mais que uma tabela qualquer (ex.: legendas lidas como nomes)
+    var porBloco = abas.some(function (a) { return a.res._blocos && a.res.linhas.length > 0; });
+    if (porBloco) melhor = abas.findIndex(function (a) { return a.res._blocos && a.res.linhas.length > 0; });
     abas.forEach(function (a, i) {
+      if (porBloco && !a.res._blocos) return;
       if (visiveis && a.oculta) return;
       if (visiveis && abas[melhor].oculta) melhor = i;
       if (a.res.linhas.length > abas[melhor].res.linhas.length) melhor = i;
     });
+    // empate: fica com a aba que traz mais salários e horários
+    var rico = function (a) { var n = 0; a.res.linhas.forEach(function (l) { if (l.salario != null) n += 2; if (l.turno) n += 1; }); return n; };
+    abas.forEach(function (a, i) {
+      if (visiveis && a.oculta) return;
+      if (porBloco && !a.res._blocos) return;
+      if (a.res.linhas.length === abas[melhor].res.linhas.length && rico(a) > rico(abas[melhor])) melhor = i;
+    });
     if (escolhida != null) melhor = escolhida;
     var r = abas[melhor].res;
+    // completa o que falta (salário, horário, cargo…) com a mesma pessoa em outras abas do arquivo
+    if (escolhida == null && abas.length > 1) {
+      var outras = {};
+      abas.forEach(function (a, i) {
+        if (i === melhor) return;
+        a.res.linhas.forEach(function (l) { var k = norm(l.nome); if (k && !outras[k]) outras[k] = l; });
+      });
+      var preenchidos = 0;
+      r.linhas.forEach(function (l) {
+        var o = outras[norm(l.nome)];
+        if (!o) return;
+        ['salario', 'turno', 'cargo', 'grupo', 'horasSemanais'].forEach(function (c) {
+          if ((l[c] == null || l[c] === '') && o[c] != null && o[c] !== '') { l[c] = o[c]; preenchidos++; }
+        });
+      });
+      if (preenchidos && r.linhas.some(function (l) { return l.salario != null; })) {
+        r.avisos = r.avisos.filter(function (a) { return !/^Salário não encontrado/.test(a) && !/ sem salário/.test(a); });
+        var semS = r.linhas.filter(function (l) { return l.salario == null; }).length;
+        if (semS) r.avisos.push(semS + ' sem salário — preencha na tabela');
+      }
+    }
     return {
       linhas: r.linhas, avisos: r.avisos, mapa: r.mapa, confianca: r.confianca,
       bruto: {
@@ -899,7 +1226,12 @@
     };
   }
   function abaDe(nome, matriz) {
-    var lm = limita(matriz), res = tabela(lm.m);
+    var lm = limita(matriz), gm = matrizEspecial(lm.m), res;
+    if (gm) {
+      res = limpaSaida(modoTabela(gm));
+      if (res.linhas.length >= 1) { res._blocos = !!gm._grade.porBloco; if (!gm._grade.titulos) res.confianca = 'baixa'; lm = { m: gm, cortou: lm.cortou }; }
+      else { gm = null; res = tabela(lm.m); }
+    } else res = tabela(lm.m);
     if (lm.cortou) res.avisos.push('Arquivo muito grande — li só o começo');
     return { nome: T(nome, 60), bruta: paraBruto(lm.m), res: res };
   }
@@ -1103,10 +1435,13 @@
         var s = String(i.s).trim(), fim = i.x + (i.w || s.length * 5);
         var ult = cels[cels.length - 1];
         var colado = ult && i.x - ult.fim > 1 && (RE_MOEDA_PDF.test(s) !== RE_MOEDA_PDF.test(ult.s));
-        if (ult && i.x - ult.fim <= 7 && !colado) {
+        // número de ordem (QTD, nº) seguido de nome: são colunas diferentes
+        var ordem = ult && /^\d{1,3}$/.test(ult.s) && /^[A-Za-zÀ-ÿ]/.test(s) && ult.its.length === 1;
+        if (ult && i.x - ult.fim <= 5 && !colado && !ordem) {
           ult.s += (i.x - ult.fim > 0.5 ? ' ' : '') + s;
           ult.fim = Math.max(ult.fim, fim);
-        } else cels.push({ s: s, x: i.x, fim: fim, y: i.y });
+          ult.its.push({ s: s, x: i.x, w: i.w || s.length * 5, y: i.y });
+        } else cels.push({ s: s, x: i.x, fim: fim, y: i.y, its: [{ s: s, x: i.x, w: i.w || s.length * 5, y: i.y }] });
       });
       return { y: g.y, cels: cels };
     });
@@ -1118,11 +1453,59 @@
   }
   var RE_NUMERICO = /^[\d.,\/:\-\sR$%]+$/;
   var RE_RODAPE = /^(pagina|pag\b|folha)/;
+  // Modo "dados": as colunas vêm do alinhamento das células de dados (início/fim em x) e cada título é ligado à coluna com que
+  // mais se sobrepõe. Serve para cabeçalhos centralizados e colados uns nos outros, em que o x do título não coincide com o do dado.
+  function colunasDeDados(dados, banda) {
+    var todas = [];
+    dados.forEach(function (cs) { cs.forEach(function (c) { todas.push(c); }); });
+    if (!todas.length) return null;
+    todas.sort(function (a, b) { return a.x - b.x; });
+    var gs = [];
+    todas.forEach(function (c) {
+      var u = gs[gs.length - 1];
+      if (u && c.x - u.max <= 3) { u.cs.push(c); u.max = c.x; } else gs.push({ cs: [c], max: c.x });
+    });
+    gs.forEach(function (g) {
+      g.ini = g.cs[0].x;
+      g.fim = mediana(g.cs.map(function (c) { return c.fim; }), g.ini + 1);
+    });
+    // junta grupos de mesma borda direita (números alinhados à direita) ou que se sobrepõem bastante (texto centralizado)
+    var mudou = true;
+    while (mudou) {
+      mudou = false;
+      for (var i = 0; i < gs.length && !mudou; i++) {
+        for (var j = i + 1; j < gs.length && !mudou; j++) {
+          var A = gs[i], B = gs[j];
+          var ov = Math.min(A.fim, B.fim) - Math.max(A.ini, B.ini), mn = Math.min(A.fim - A.ini, B.fim - B.ini);
+          if (Math.abs(A.fim - B.fim) <= 3 || (ov > 0 && ov >= 0.5 * mn)) {
+            A.cs = A.cs.concat(B.cs); A.ini = Math.min(A.ini, B.ini); A.fim = Math.max(A.fim, B.fim);
+            gs.splice(j, 1); mudou = true;
+          }
+        }
+      }
+    }
+    gs.sort(function (a, b) { return a.ini - b.ini; });
+    if (gs.length < 2) return null;
+    var titulos = gs.map(function () { return []; });
+    banda.forEach(function (it) {
+      var ini = it.x, fim = it.x + (it.w || String(it.s).length * 5), k, melhor = 0, bs = -Infinity;
+      for (k = 0; k < gs.length; k++) {
+        var ov = Math.min(gs[k].fim, fim) - Math.max(gs[k].ini, ini);
+        var sc = ov > 0 ? ov : ov - 1000;
+        if (sc > bs) { bs = sc; melhor = k; }
+      }
+      titulos[melhor].push(it);
+    });
+    gs.forEach(function (g, k) { g.cs.forEach(function (c) { c.col = k; }); });
+    return gs.map(function (g, k) {
+      return titulos[k].sort(function (a, b) { return (b.y - a.y) || (a.x - b.x); }).map(function (t) { return String(t.s).trim(); }).join(' ');
+    });
+  }
   // lê as colunas pelo cabeçalho (que pode ter títulos em 2 linhas) e junta células quebradas em registros
-  function pdfComCabecalho(pgs, hp, h) {
+  function pdfComCabecalho(pgs, hp, h, modo) {
     var L = pgs[hp], hy = L[h.i].y, BANDA = 9, i, j;
-    var banda = [];
-    L.forEach(function (l) { l.cels.forEach(function (c) { if (Math.abs(c.y - hy) <= BANDA) banda.push(c); }); });
+    var banda = [], bandaItens = [];
+    L.forEach(function (l) { l.cels.forEach(function (c) { if (Math.abs(c.y - hy) <= BANDA) { banda.push(c); (c.its || []).forEach(function (t) { bandaItens.push(t); }); } }); });
     banda.sort(function (a, b) { return a.x - b.x; });
     var cols = [];
     banda.forEach(function (c) {
@@ -1136,12 +1519,12 @@
     var titulos = cols.map(function (g) {
       return g.cels.sort(function (a, b) { return b.y - a.y; }).map(function (c) { return c.s; }).join(' ');
     });
+    var mpT = mapa(titulos);
     function colDe(c) {
       var r = 0;
       for (var k = 0; k < cols.length; k++) if (cols[k].ini <= c.x + 6) r = k;
       return r;
     }
-    var mpT = mapa(titulos);
 
     var dados = [];
     pgs.forEach(function (lin, p) {
@@ -1159,12 +1542,19 @@
         l.cels.forEach(function (c) {
           if (corte != null && c.y > corte) return;
           if (RE_RODAPE.test(sem(c.s))) return;
-          c.col = colDe(c);
+          if (modo !== 'dados') c.col = colDe(c);
           cs.push(c);
         });
       });
       dados.push(cs);
     });
+    if (modo === 'dados') {
+      var tt = colunasDeDados(dados, bandaItens);
+      if (!tt) return null;
+      titulos = tt;
+      cols = tt.map(function () { return {}; });
+      mpT = mapa(titulos);
+    }
 
     var melhor = -1, melhorN = 0;
     for (j = 0; j < cols.length; j++) {
@@ -1223,7 +1613,10 @@
       var hh = achaCab(pgs[p].map(function (l) { return l.cels.map(function (c) { return c.s; }); }));
       if (hh && hh.col.nome != null) { h = hh; hp = p; }
     }
-    if (h) return [pdfComCabecalho(pgs, hp, h)];
+    if (h) {
+      var nd = pdfComCabecalho(pgs, hp, h, 'dados'), ant = pdfComCabecalho(pgs, hp, h, 'cab');
+      return nd ? [nd, ant] : [ant];
+    }
     var rows = [['Nome', 'Salário']];
     linhas.forEach(function (l) {
       var nome = '', sal = '';
@@ -1261,7 +1654,9 @@
         bruto: { abas: [{ nome: 'PDF', matriz: [] }], aba: 0, mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa' } };
     }
     var cands = pdfMatrizes(paginas), melhor = null;
-    cands.forEach(function (c) {
+    var gp = gradePdf(paginas.map(pdfLinhas));
+    if (gp) { var ag = abaDe('PDF', gp); if (ag.res.linhas.length >= 2) melhor = ag; }
+    if (!melhor) cands.forEach(function (c) {
       if (!c.length) return;
       var a = abaDe('PDF', c);
       if (!melhor || a.res.linhas.length > melhor.res.linhas.length) melhor = a;
@@ -1305,6 +1700,95 @@
     });
   }
 
+
+  /* ---------- Word (.docx): zip com word/document.xml; lê as tabelas ---------- */
+  function entradasZip(buf) {
+    var b = new Uint8Array(buf), dv = new DataView(buf), fim = Math.max(0, b.length - 65557), eocd = -1, out = {};
+    for (var i = b.length - 22; i >= fim; i--) {
+      if (b[i] === 0x50 && b[i + 1] === 0x4B && b[i + 2] === 5 && b[i + 3] === 6) { eocd = i; break; }
+    }
+    if (eocd < 0) return out;
+    var n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true);
+    for (var k = 0; k < n && off + 46 <= b.length; k++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) break;
+      var nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+      var nome = new TextDecoder('utf-8').decode(b.subarray(off + 46, off + 46 + nl));
+      out[nome] = { metodo: dv.getUint16(off + 10, true), csize: dv.getUint32(off + 20, true), usize: dv.getUint32(off + 24, true), local: dv.getUint32(off + 42, true) };
+      off += 46 + nl + el + cl;
+    }
+    return out;
+  }
+  function lerEntradaZip(buf, e) {
+    var b = new Uint8Array(buf), dv = new DataView(buf), lo = e.local;
+    if (lo + 30 > b.length || dv.getUint32(lo, true) !== 0x04034b50) return Promise.reject(new Error('corrompido'));
+    var ini = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    var dados = b.subarray(ini, ini + e.csize);
+    var MAXU = 30 * 1024 * 1024;
+    if (e.usize > MAXU) return Promise.reject(new Error('grande'));
+    if (e.metodo === 0) return Promise.resolve(dados);
+    if (e.metodo !== 8 || typeof DecompressionStream !== 'function') return Promise.reject(new Error('sem suporte'));
+    var rd = new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), partes = [], tot = 0;
+    function passo() {
+      return rd.read().then(function (r) {
+        if (r.done) {
+          var all = new Uint8Array(tot), p = 0;
+          partes.forEach(function (x) { all.set(x, p); p += x.length; });
+          return all;
+        }
+        tot += r.value.length;
+        if (tot > MAXU) { rd.cancel(); throw new Error('grande'); }
+        partes.push(r.value);
+        return passo();
+      });
+    }
+    return passo();
+  }
+  var NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  function tabelasDocx(xml) {
+    var doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) return [];
+    function filhos(el, nome) {
+      var r = [];
+      for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && c.localName === nome && c.namespaceURI === NS_W) r.push(c);
+      return r;
+    }
+    function textoDe(el) {
+      var partes = [];
+      var ps = el.getElementsByTagNameNS(NS_W, 'p');
+      for (var i = 0; i < ps.length; i++) {
+        var ts = ps[i].getElementsByTagNameNS(NS_W, 't'), t = '';
+        for (var j = 0; j < ts.length; j++) t += ts[j].textContent;
+        if (t.trim()) partes.push(t.trim());
+      }
+      return partes.join(' ').replace(/\s+/g, ' ').trim();
+    }
+    var tbls = doc.getElementsByTagNameNS(NS_W, 'tbl'), out = [];
+    for (var i = 0; i < tbls.length && out.length < 12; i++) {
+      var m = [];
+      filhos(tbls[i], 'tr').slice(0, 5000).forEach(function (tr) {
+        var row = [];
+        filhos(tr, 'tc').forEach(function (tc) {
+          row.push(textoDe(tc).slice(0, MAX_CEL));
+          var pr = filhos(tc, 'tcPr')[0], gs = pr ? filhos(pr, 'gridSpan')[0] : null;
+          var span = gs ? Math.min(30, parseInt(gs.getAttribute('w:val') || gs.getAttribute('val') || '1', 10) || 1) : 1;
+          for (var q = 1; q < span; q++) row.push('');
+        });
+        m.push(row);
+      });
+      if (m.length >= 2) out.push(m);
+    }
+    return out;
+  }
+  function leDocx(buf, ent) {
+    return lerEntradaZip(buf, ent['word/document.xml']).then(function (bytes) {
+      var tabs = tabelasDocx(new TextDecoder('utf-8').decode(bytes));
+      if (!tabs.length) throw new Error('Não achei nenhuma tabela neste arquivo Word — exporte a lista em Excel ou PDF');
+      return resultado(tabs.map(function (t, i) { return abaDe('Tabela ' + (i + 1), t); }));
+    }, function (e) {
+      throw new Error(/sem suporte/.test(e && e.message) ? 'Word não é aceito neste navegador — exporte a lista em Excel ou PDF' : 'Não consegui ler este arquivo Word — exporte a lista em Excel ou PDF');
+    });
+  }
+
   /* ---------- API pública ---------- */
   function arquivo(file) {
     var L = lim();
@@ -1321,6 +1805,11 @@
       if (tipo === 'zip' || tipo === 'ole') {
         var bad = estruturaRuim(buf, tipo);
         if (bad) throw new Error(bad);
+        if (tipo === 'zip') {
+          var ent = entradasZip(buf);
+          if (ent['word/document.xml']) return leDocx(buf, ent);
+          if (ent['ppt/presentation.xml']) throw new Error('PowerPoint não é aceito — envie Excel, CSV ou PDF');
+        }
         return leExcel(buf);
       }
       var t = decodifica(buf), ini = t.replace(/^\uFEFF/, '').trimStart();

@@ -159,6 +159,135 @@
     r = I.tabela([['Nome', 'Hrs', 'Banco de horas'], ['Ana Lima', 210, 5]]);
     eq('sinônimo Hrs', r.linhas[0].horasSemanais, 42);
 
+    // ---- layouts de relatórios reais (dados fictícios, mesma geometria) ----
+    var itw = function (s, x, y, w) { return { s: s, x: x, y: y, w: w != null ? w : s.length * 3.4 }; };
+    // A) PDF "jornada de trabalho": títulos centralizados e colados, nome largo quase encostado na função, QTD colado no nome
+    var hA = [
+      itw('QTD', 39, 772, 12), itw('Colaborador', 94, 772, 31), itw('Função', 209, 772, 19), itw('Dias de Trabalho', 274, 772, 46),
+      itw('Horário (entrada / Intervalo/ Saida)', 322, 772, 88),
+      itw('Dias de folga (2', 435, 775, 41), itw('por semana)', 435, 768, 33), itw('Folga fixa ou', 490, 775, 33), itw('rodízio?', 490, 768, 20),
+      itw('Horas por', 526, 775, 25), itw('semana', 526, 768, 20)
+    ];
+    function linhaA(n, nome, wn, cargo, y) {
+      return [itw(String(n), 44, y, 3), itw(nome, 53, y, wn), itw(cargo, 168, y, 35), itw('SEG a SEX', 282, y, 30),
+        itw('07:00 / 12:00–13:00 /16:24', 341, y, 69), itw('SÁB e DOM', 446, y, 31), itw('FIXA', 500, y, 12), itw('42h', 536, y, 10)];
+    }
+    r = I._pdfItens([hA.concat(linhaA(1, 'FULANO TESTE UM', 80, 'SOLDADOR I', 754), linhaA(2, 'BELTRANO SOUZA DOS SANTOS AQUINO', 108, 'AUXILIAR ADMINISTRATIVO', 744),
+      linhaA(3, 'CICLANO TESTE TRES', 87, 'PINTOR INDUSTRIAL', 734))]);
+    eq('pdf jornada: pessoas e cargos', r.linhas.map(function (l) { return [l.nome, l.cargo, l.horasSemanais]; }),
+      [['Fulano Teste Um', 'Soldador I', 42], ['Beltrano Souza dos Santos Aquino', 'Auxiliar Administrativo', 42], ['Ciclano Teste Tres', 'Pintor Industrial', 42]]);
+    eq('pdf jornada: turno', r.linhas[1].turno, { e: 420, si: 720, ri: 780, s: 984 });
+    eq('pdf jornada: confiança alta', r.confianca, 'alta');
+
+    // B) PDF de escala pronta: grade semanal (dias nas colunas), nome 5 pt abaixo da linha de horários, 2 páginas iguais + grade de almoços + resumos
+    var dias = ['Dom 13/12', 'Seg 14/12', 'Ter 15/12', 'Qua 16/12', 'Qui 17/12', 'Sex 18/12', 'Sáb 19/12'], xd = [203, 261, 325, 386, 451, 513, 576];
+    function paginaB() {
+      var o = [itw('Cargo', 71, 502, 26), itw('Funcionário', 144, 502, 51), itw('Dias trab.', 634, 502, 41)];
+      dias.forEach(function (d, k) { o.push(itw(d, xd[k], 502, 45)); });
+      function pessoa(cargo, nome, y, cel) {
+        o.push(itw(cargo, 31, y - 5, cargo.length * 3.5), itw(nome, 138, y - 5, nome.length * 3.7));
+        cel.forEach(function (c, k) { if (c) o.push(itw(c, xd[k] + (c.length > 6 ? 0 : 12), y, c.length > 6 ? 59 : 25)); });
+        o.push(itw('5', 652, y, 5));
+      }
+      var A = '07:36 às 18:00', Bz = '07:30 às 17:54', C = '07:30 às 13:00';
+      pessoa('Gerente', 'Carla', 479, ['DSR', A, A, A, A, A, 'Folga']);
+      pessoa('Operador de caixa', 'Bruno', 457, ['DSR', 'Folga', Bz, Bz, Bz, Bz, C]);
+      pessoa('Vendedor', 'Diego', 435, ['DSR', A, 'Folga', A, A, C, A]);
+      o.push(itw('Pessoas na loja', 31, 374, 62));
+      [4, 3, 4, 5, 4, 5].forEach(function (n, k) { o.push(itw(String(n), xd[k + 1] + 18, 375, 5)); });
+      o.push(itw('Abrem às 07:30', 31, 362, 62), itw('Caixa coberto? (Gerente ou Operador)', 31, 338, 153));
+      // 2ª grade: início do almoço (horários soltos, sem faixa)
+      dias.forEach(function (d, k) { o.push(itw(d, xd[k], 296, 45)); });
+      o.push(itw('Cargo', 71, 296, 26), itw('Funcionário', 144, 296, 51));
+      [['Gerente', 'Carla', 278], ['Operador de caixa', 'Bruno', 265], ['Vendedor', 'Diego', 253]].forEach(function (p) {
+        o.push(itw(p[0], 31, p[2] - 1, 50), itw(p[1], 138, p[2] - 1, 30));
+        ['DSR', '11:00', '11:00', '11:00', '11:00', '11:00', 'Folga'].forEach(function (c, k) { o.push(itw(c, xd[k] + 12, p[2], 25)); });
+      });
+      return o;
+    }
+    r = I._pdfItens([paginaB(), paginaB()]);
+    eq('pdf grade: 3 pessoas únicas', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }),
+      [['Carla', 'Gerente', null], ['Bruno', 'Operador de caixa', null], ['Diego', 'Vendedor', null]]);
+    eq('pdf grade: turno mais frequente, intervalo desconhecido', r.linhas.map(function (l) { return l.turno; }),
+      [{ e: 456, si: null, ri: null, s: 1080 }, { e: 450, si: null, ri: null, s: 1074 }, { e: 456, si: null, ri: null, s: 1080 }]);
+    veri('pdf grade: avisa que falta o salário', r.avisos.some(function (a) { return /Salário não encontrado/.test(a); }));
+
+    // grade em planilha (T/F/Folga/DSR nas células) e com códigos de horário (H1/S1) definidos numa legenda
+    r = I.tabela([['Escala da semana'], ['Funcionário', 'Cargo', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'],
+      ['Ana Teste', 'Caixa', 'T', 'T', 'F', 'T', 'T', 'T', 'F'], ['Bia Teste', 'Vendedora', 'T', 'F', 'T', 'T', 'T', 'F', 'T'], ['Total', '', 2, 1, 1, 2, 2, 1, 1]]);
+    eq('grade T/F em planilha', r.linhas.map(function (l) { return [l.nome, l.cargo, l.turno]; }), [['Ana Teste', 'Caixa', null], ['Bia Teste', 'Vendedora', null]]);
+    r = I.tabela([['Cód.', 'Dias', 'Entrada', 'Almoço', 'Retorno', 'Saída'], ['H1', 'Seg–Sex', '08:00', '12:00', '13:00', '17:00'], ['S1', 'Sábado', '08:00', '', '', '12:00'], [],
+      ['Funcionária', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], ['Ana Teste', 'H1', 'H1', 'FOLGA', 'H1', 'H1', 'S1', 'DSR'], ['Bia Teste', 'FOLGA', 'H1', 'H1', 'H1', 'H1', 'S1', 'DSR']]);
+    eq('grade com códigos de horário', r.linhas.map(function (l) { return [l.nome, l.turno]; }),
+      [['Ana Teste', { e: 480, si: 720, ri: 780, s: 1020 }], ['Bia Teste', { e: 480, si: 720, ri: 780, s: 1020 }]]);
+
+    // C) simulação em blocos "rótulo | valor" por funcionário/grupo (nomes separados por ;), valor ao lado ou na linha de baixo
+    function blocoSim(nomeLinha, cargo, sal, ent) {
+      var d = function (dia, a, b, c, e) { return [dia, a, b, c, e, a ? '08:48' : '00:00']; };
+      var rows = [['BLOCO – FUNCIONÁRIO(S) / GRUPO COM O MESMO HORÁRIO'], nomeLinha(cargo, sal), [],
+        ['JORNADA ATUAL', '', '', '', '', '', '', 'PROPOSTA 5x2'],
+        ['Dia', 'Entrada', 'Saída p/ Intervalo', 'Retorno', 'Saída', 'Horas/Dia', '', 'Dia', 'Entrada', 'Saída p/ Intervalo', 'Retorno', 'Saída', 'Horas/Dia', 'Verificação']];
+      ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira'].forEach(function (dia) { rows.push(d(dia, ent[0], ent[1], ent[2], ent[3])); });
+      rows.push(['Sábado', '', '', '', '', '00:00'], ['Domingo', '', '', '', '', '00:00'], ['Total semanal'], []);
+      return rows;
+    }
+    var matSim = [['SIMULAÇÃO DE ESCALA 5x2'], []]
+      .concat(blocoSim(function (c, sl) { return ['Funcionário(s)', 'MARIA TESTE UM; JOSE TESTE DOIS', '', '', '', '', '', 'Cargo/Função', c, '', '', 'Salário (R$)', sl]; }, 'VENDEDOR', 1750, ['08:00', '12:00', '14:00', '18:48']))
+      .concat(blocoSim(function (c, sl) { return ['Funcionário(s)', '', '', '', '', '', '', 'Cargo/Função', '', '', '', 'Salário (R$)', '']; }.bind(null), '', '', ['', '', '', '']));
+    matSim.splice(matSim.length - 11, 0, ['ANA TESTE TRES']);   // nome na linha de baixo do rótulo (2º bloco)
+    r = I.tabela(matSim);
+    eq('blocos: pessoas, cargo e salário', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }),
+      [['Maria Teste Um', 'Vendedor', 1750], ['Jose Teste Dois', 'Vendedor', 1750]]);
+    eq('blocos: jornada atual', r.linhas[0].turno, { e: 480, si: 720, ri: 840, s: 1128 });
+    var matSim2 = [['SIMULAÇÃO'], ['Funcionário(s)', '', '', '', '', '', '', 'Cargo/Função', '', '', '', 'Salário (R$)', ''], ['ANA TESTE TRES'], ['JORNADA ATUAL'],
+      ['Dia', 'Entrada', 'Saída p/ Intervalo', 'Retorno', 'Saída', 'Horas/Dia'], ['Segunda-feira', '07:00', '', '', '13:00', '06:00']];
+    r = I.tabela(matSim2);
+    eq('blocos: nome na linha de baixo, sem intervalo', r.linhas.map(function (l) { return [l.nome, l.turno]; }), [['Ana Teste Tres', { e: 420, si: null, ri: null, s: 780 }]]);
+
+    // cabeçalho comum com 'Colaborador/Função' e valores 'NOME / CARGO' não é bloco: vira nome + cargo
+    r = I.tabela([['COLABORADOR/FUNÇAO', 'DIAS DE TRABALHO', 'HORARIO', 'HORAS POR SEMANA'],
+      ['FULANO TESTE UM / VENDEDOR DE COMERCIO', 'SEG A SAB', '07:00/11:00-13:00/17:24', '42H'], ['CICLANA TESTE DOIS / OPERADOR DE CAIXA', 'SEG A SAB', '07:00/11:00-13:00/17:24', '42H']]);
+    eq('nome / cargo na mesma coluna', r.linhas.map(function (l) { return [l.nome, l.cargo, l.horasSemanais, l.turno]; }),
+      [['Fulano Teste Um', 'Vendedor de Comercio', 42, { e: 420, si: 660, ri: 780, s: 1044 }], ['Ciclana Teste Dois', 'Operador de Caixa', 42, { e: 420, si: 660, ri: 780, s: 1044 }]]);
+
+    // xlsx com aba de blocos + aba FUNCIONARIOS (salário vem de lá) e Word (.docx) com tabela
+    try {
+      await new Promise(function (res, rej) { if (window.XLSX) return res(); var sc = document.createElement('script'); sc.src = 'vendor/xlsx.full.min.js'; sc.onload = res; sc.onerror = function () { rej(new Error('offline')); }; document.head.appendChild(sc); });
+      var wbS = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wbS, XLSX.utils.aoa_to_sheet([['LEIA-ME'], ['Como usar']]), 'LEIA-ME');
+      XLSX.utils.book_append_sheet(wbS, XLSX.utils.aoa_to_sheet(blocoSim(function (c) { return ['Funcionário(s)', 'MARIA TESTE UM; JOSE TESTE DOIS', '', '', '', '', '', 'Cargo/Função', c, '', '', 'Salário (R$)', '']; }, 'VENDEDOR', '', ['08:00', '12:00', '14:00', '18:48'])), 'SIMULACAO 5x2');
+      XLSX.utils.book_append_sheet(wbS, XLSX.utils.aoa_to_sheet([['FUNCIONÁRIOS'], [], [],
+        ['Código', 'Nome', 'Cargo', 'Admissão', 'Salário (R$)', 'Horas/mês no Domínio', 'Bloco'], [1, 'MARIA TESTE UM', 'VENDEDOR', '01/02/2020', 1750, 220, 1], [2, 'JOSE TESTE DOIS', 'VENDEDOR', '01/03/2021', '2.437,33', 220, 1]]), 'FUNCIONARIOS');
+      r = await I.arquivo(new File([XLSX.write(wbS, { bookType: 'xlsx', type: 'array' })], 'sim.xlsx'));
+      eq('xlsx blocos + FUNCIONARIOS: salários e horário', r.linhas.map(function (l) { return [l.nome, l.salario, l.turno && l.turno.s]; }), [['Maria Teste Um', 1750, 1128], ['Jose Teste Dois', 2437.33, 1128]]);
+      eq('xlsx blocos + FUNCIONARIOS: sem aviso de salário', r.avisos.filter(function (a) { return /salário/i.test(a); }), []);
+      var wbF = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wbF, XLSX.utils.aoa_to_sheet([['LEIA-ME'], ['texto']]), 'LEIA-ME');
+      XLSX.utils.book_append_sheet(wbF, XLSX.utils.aoa_to_sheet([['FUNCIONÁRIOS – QUADRO'], [], [], ['Código', 'Nome', 'Cargo', 'Admissão', 'Salário (R$)', 'Horas/mês no Domínio', 'Bloco'],
+        [7, 'ANA TESTE', 'CAIXA', '03/11/2026', 1750, 220, 1], [8, 'BIA TESTE', 'GERENTE', '01/07/2025', 3242.45, 220, 2]]), 'FUNCIONARIOS');
+      r = await I.arquivo(new File([XLSX.write(wbF, { bookType: 'xlsx', type: 'array' })], 'f.xlsx'));
+      eq('xlsx FUNCIONARIOS com "Salário (R$)"', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; }), [['Ana Teste', 'Caixa', 1750], ['Bia Teste', 'Gerente', 3242.45]]);
+    } catch (e) { log('PULADO xlsx blocos (' + e.message + ')'); }
+    // docx mínimo (zip sem compressão) com uma tabela
+    function zipSimples(nome, texto) {
+      var enc = new TextEncoder(), n = enc.encode(nome), d = enc.encode(texto), out = [];
+      function u16(v) { return [v & 255, (v >> 8) & 255]; } function u32(v) { return [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]; }
+      var lh = [0x50, 0x4B, 3, 4].concat(u16(20), u16(0), u16(0), u16(0), u16(0), u32(0), u32(d.length), u32(d.length), u16(n.length), u16(0));
+      var cd = [0x50, 0x4B, 1, 2].concat(u16(20), u16(20), u16(0), u16(0), u16(0), u16(0), u32(0), u32(d.length), u32(d.length), u16(n.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(0));
+      var off = lh.length + n.length + d.length, cdl = cd.length + n.length;
+      var eo = [0x50, 0x4B, 5, 6].concat(u16(0), u16(0), u16(1), u16(1), u32(cdl), u32(off), u16(0));
+      return new Uint8Array([].concat(lh, Array.from(n), Array.from(d), cd, Array.from(n), eo));
+    }
+    function celW(t) { return '<w:tc><w:p><w:r><w:t>' + t + '</w:t></w:r></w:p></w:tc>'; }
+    function linW(a) { return '<w:tr>' + a.map(celW).join('') + '</w:tr>'; }
+    var xmlW = '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Lista</w:t></w:r></w:p><w:tbl>' +
+      linW(['COLABORADOR/FUNÇAO', 'DIAS DE TRABALHO', 'HORARIO', 'HORAS POR SEMANA']) + linW(['FULANO TESTE UM / VENDEDOR', 'SEG A SAB', '07:00/11:00-13:00/17:24', '42H']) +
+      linW(['CICLANA TESTE DOIS / CAIXA', 'SEG A SAB', '07:00/11:00-13:00/17:24', '42H']) + '</w:tbl></w:body></w:document>';
+    try {
+      r = await I.arquivo(new File([zipSimples('word/document.xml', xmlW)], 'lista.docx'));
+      eq('docx: tabela lida', r.linhas.map(function (l) { return [l.nome, l.cargo, l.horasSemanais]; }), [['Fulano Teste Um', 'Vendedor', 42], ['Ciclana Teste Dois', 'Caixa', 42]]);
+    } catch (e) { veri('docx: tabela lida', false, e.message); }
+
     // arquivo(): CSV UTF-8 com BOM
     var bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
     var corpo = new TextEncoder().encode('Nome;Salário\nJoão Pereira;1.518,00\n');
@@ -347,21 +476,21 @@
       veri('E8 HTML de impressão escapa dados', html.indexOf('<img src=x') < 0 && html.indexOf('&lt;img src=x onerror=alert(1)&gt;') > 0);
       veri('E8 sem style="" nem <style> no HTML de impressão', !/style=|<style/i.test(html));
       veri('E8 sem onerror/javascript: ativos', !/<[^>]*\son\w+=|javascript:/i.test(html));
-      veri('E3c cobertura mostra – no dia fechado', /<td>–<\/td>/.test(html) && Ex._planilhas(sm)[1].linhas.slice(-1)[0].indexOf('–') > 0);
+      veri('E3c cobertura mostra – no dia fechado', /<td>–<\/td>/.test(html) && Ex._relatorio(sm).revez.cob.indexOf('–') >= 0);
       veri('E3d seções A corrigir / Observações só quando há conteúdo', !/<h2><\/h2>/.test(html) && (/<h2>Observações<\/h2>/.test(html) || /<h2>A corrigir<\/h2>/.test(html) || true) && !/Pendências<\/h2>/.test(html));
       (function () {
         var Mo = Escala.motor, orig = Mo.validar, f0 = sm.funcionarios[0];
         var pf = {}; pf[f0.id] = [{ nivel: 'aviso', regra: 'folgasMes', msg: 'Junho com 7 folgas (mínimo 8)', base: 'CF art. 7º' }, { nivel: 'info', regra: 'salarioAlto', msg: 'Salário alto: limite de horas não se aplica', base: 'EC 141/2026, art. 8º' }, { nivel: 'erro', regra: 'folgasMes', msg: 'Julho com 5 folgas', base: '' }];
         Mo.validar = function (x) { var v = orig(x); return { ok: false, erros: 1, avisos: 2, porFunc: pf, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h sem acordo coletivo valem por decisão provisória do STF', base: 'EC 141/2026, art. 7º' }] }; };
         try {
-          var h2 = Ex._htmlImpressao(sm), planilhas = Ex._planilhas(sm), resumo = planilhas[0].linhas;
+          var h2 = Ex._htmlImpressao(sm), rel0 = Ex._relatorio(sm);
           var iCorr = h2.indexOf('<h2>A corrigir</h2>'), iObs = h2.indexOf('<h2>Observações</h2>'), iAt = h2.indexOf('class="ei-atencao"');
           var blocoAt = h2.slice(iAt, h2.indexOf('</div>', iAt)), blocoCorr = h2.slice(iCorr, iObs > iCorr ? iObs : undefined), blocoObs = iObs >= 0 ? h2.slice(iObs) : '';
           veri('E10 liminar vira bloco Atenção (após o quadro), fora de A corrigir/Observações', iAt > h2.indexOf('ei-quadro') && iAt >= 0 && iAt < iCorr && blocoCorr.indexOf('Dias acima de 8h') < 0 && blocoObs.indexOf('Dias acima de 8h') < 0 && blocoAt.indexOf('STF julga') > 0);
           veri('E10 três seções: erro em A corrigir, aviso em Atenção (sem título duplicado), info em Observações', blocoCorr.indexOf('Julho com 5 folgas') >= 0 && blocoCorr.indexOf('Junho com 7 folgas') < 0 && blocoAt.indexOf('Junho com 7 folgas') > 0 && (h2.match(/<b>Atenção<\/b>/g) || []).length === 1 && blocoObs.indexOf('Salário alto') >= 0 && blocoCorr.indexOf('Salário alto') < 0);
-          veri('E10 Excel: linha Atenção separada das pendências', resumo.some(function (l) { return l[0] === 'Atenção' && /decisão provisória/.test(l[1]) && /STF julga/.test(l[1]); }) && resumo.filter(function (l) { return /Dias acima de 8h/.test(String(l[1])); }).length === 1);
+          veri('E10 Excel: Atenção separada das pendências', !!rel0.conf.atencao && /decisão provisória/.test(rel0.conf.atencao.texto) && /STF julga/.test(rel0.conf.atencao.texto) && JSON.stringify(rel0.conf.avisos.concat(rel0.conf.corrigir, rel0.conf.obs)).indexOf('Dias acima de 8h') < 0);
           Mo.validar = function (x) { var v = orig(x); return { ok: true, erros: 0, avisos: 0, porFunc: {}, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h', base: '' }] }; };
-          veri('E10 Excel: aviso listado sob Atenção', (function () { var ra = Mo.validar; Mo.validar = function () { return { ok: false, erros: 0, avisos: 1, porFunc: pf, geral: [] }; }; var rs = Ex._planilhas(sm)[0].linhas; Mo.validar = ra; var i0 = rs.findIndex(function (l) { return l[0] === 'Atenção'; }); return i0 >= 0 && /Junho com 7 folgas/.test(rs[i0][1]) && rs.filter(function (l) { return l[0] === 'Atenção'; }).length === 1; })());
+          veri('E10 Excel: aviso listado sob Atenção', (function () { var ra = Mo.validar; Mo.validar = function () { return { ok: false, erros: 0, avisos: 1, porFunc: pf, geral: [] }; }; var rc = Ex._relatorio(sm).conf; Mo.validar = ra; return !rc.atencao && rc.avisos.length === 1 && /Junho com 7 folgas/.test(rc.avisos[0].texto); })());
           var h3 = Ex._htmlImpressao(sm);
           veri('E10 sem pendências: título A corrigir não aparece, Atenção sim', h3.indexOf('A corrigir') < 0 && h3.indexOf('ei-atencao') > 0);
         } finally { Mo.validar = orig; }
@@ -373,11 +502,10 @@
         Mo.feriadoFechado = function (x, i) { return i === alvo; };
         Mo.semana = function (x, f, w) { var r = sem0(x, f, w); if (w === 0 && f === f0) { r = JSON.parse(JSON.stringify(r)); r.turnos[alvo] = null; } return r; };
         try {
-          var hf = Ex._htmlImpressao(sm), pl2 = Ex._planilhas(sm);
+          var hf = Ex._htmlImpressao(sm), rl2 = Ex._relatorio(sm);
           veri('E11 grade: dia de feriado fechado sai Fer (classe própria) e legenda explica', /class="ei-fer[^"]*">Fer</.test(hf) && /Fer<\/b> feriado \(empresa fechada\)/.test(hf));
-          veri('E11 cobertura mostra – no feriado fechado', /<tr class="ei-cob"><td class="ei-nome">Cobertura<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>–<\/td>/.test(hf) && pl2[1].linhas.slice(-1)[0][alvo + 1] === '–');
-          veri('E11 Excel: célula Fer', pl2[1].linhas[1][alvo + 1] === 'Fer');
-          veri('E11 horários: dia sai Feriado e semana não vira "Todas as semanas"', /<td[^>]*>Feriado<\/td>/.test(hf));
+          veri('E11 cobertura mostra – no feriado fechado', /<tr class="ei-cob"><td class="ei-nome" colspan="2">Cobertura \(pessoas trabalhando\)<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>–<\/td>/.test(hf) && rl2.revez.cob[alvo] === '–');
+          veri('E11 Excel: célula FER', rl2.revez.linhas[0].cel[alvo] === 'FER');
           Mo.feriadoFechado = undefined;
           var hn = Ex._htmlImpressao(sm);
           veri('E11 sem feriadoFechado: comportamento antigo (sem Fer, sem legenda)', hn.indexOf('>Fer<') < 0 && hn.indexOf('empresa fechada') < 0);
@@ -386,12 +514,23 @@
       veri('E8 logo é constante', /class="ei-logo"/.test(html) && /class="ei-chagas"/.test(html));
       try {
         await new Promise(function (res, rej) { if (window.XLSX) return res(); var s2 = document.createElement('script'); s2.src = 'vendor/xlsx.full.min.js'; s2.onload = res; s2.onerror = function () { rej(new Error('offline')); }; document.head.appendChild(s2); });
-        var wbx = await Ex._workbook(sm), binx = XLSX.write(wbx, { bookType: 'xlsx', type: 'array' }), wbr = XLSX.read(new Uint8Array(binx), { type: 'array' });
-        var shR = wbr.Sheets['Resumo'];
+        var fx = await Ex.arquivoExcel(sm), binx = new Uint8Array(await fx.arrayBuffer()), wbr = XLSX.read(binx, { type: 'array' });
         var achados = {};
-        Object.keys(shR).forEach(function (k) { if (k[0] !== '!' && shR[k].v === "'" + '=HYPERLINK("http://x","y")') achados.hl = shR[k]; if (k[0] !== '!' && shR[k].v === 1800) achados.sal = shR[k]; if (k[0] !== '!' && shR[k].v === "'+cmd|calc") achados.cmd = shR[k]; });
-        eq('E7 Excel: texto perigoso é texto com apóstrofo; salário numérico',
-          [achados.hl && achados.hl.t, !!(achados.hl && !achados.hl.f), achados.cmd && achados.cmd.t, achados.sal && achados.sal.t, wbr.SheetNames.join(',')], ['s', true, 's', 'n', 'Resumo,Escala,Horários']);
+        wbr.SheetNames.forEach(function (nm) { var sh = wbr.Sheets[nm]; Object.keys(sh).forEach(function (k) { if (k[0] === '!') return; if (sh[k].v === "'" + '=HYPERLINK("http://x","y")') achados.hl = sh[k]; if (sh[k].v === 1800 && nm === 'FUNCIONARIOS') achados.sal = sh[k]; if (sh[k].v === "'+cmd|calc") achados.cmd = sh[k]; }); });
+        eq('E7 Excel: texto perigoso é texto com apóstrofo; salário numérico; abas do modelo',
+          [achados.hl && achados.hl.t, !!(achados.hl && !achados.hl.f), achados.cmd && achados.cmd.t, achados.sal && achados.sal.t, wbr.SheetNames.join(','), /^escala-.*\.xlsx$/.test(fx.name)], ['s', true, 's', 'n', 'LEIA-ME,PARAMETROS,SIMULACAO 5x2,REVEZAMENTO,FUNCIONARIOS,CONTABILIDADE,CONFERENCIA', true]);
+        var shS = wbr.Sheets['SIMULACAO 5x2'], shP = wbr.Sheets['PARAMETROS'];
+        veri('E12 Excel: fórmulas do modelo e valores em cache (total, divisor, valor da hora)', !!(shS.F17.f && /SUM\(F10:F16\)/.test(shS.F17.f) && /PARAMETROS!\$B\$16/.test(shS.M21.f)) && Math.abs(shS.M17.v * 24 - 42) < 0.01 && shS.M21.v === 210 && shS.M22.v > 8 && shP.B9.v === 42 && shP.B17.v === 'NÃO' && shP.B3.v === 'Loja Ação & Cia');
+        var relx = Ex._relatorio(sm);
+        veri('E12 Excel: um bloco por pessoa/grupo e aba REVEZAMENTO com todas as semanas', relx.blocos.length >= 1 && wbr.Sheets['REVEZAMENTO'].C7 && wbr.Sheets['REVEZAMENTO'].C7.v.length >= 1 && /^BLOCO 1/.test(shS.A5.v));
+        var dx = Ex._relatorio(sm).dominio;
+        veri('E13 Domínio: horários H1.. e linhas por funcionário com códigos', dx.horarios.length >= 1 && dx.horarios[0].cod === 'H1' && dx.funcs.length === 3 && dx.funcs[0].dias.every(function (c) { return c === 'Folga' || /^H\d+/.test(c); }) && wbr.Sheets['CONTABILIDADE'].A7.v === 'H1');
+        var zdom = null;
+        (function () { var o = HTMLAnchorElement.prototype.click, nm = null, ob = URL.createObjectURL, bl = null; URL.createObjectURL = function (b) { bl = b; return ob.call(URL, b); }; HTMLAnchorElement.prototype.click = function () { nm = this.download; }; zdom = Ex.dominio(sm).then(function () { HTMLAnchorElement.prototype.click = o; URL.createObjectURL = ob; return { nm: nm, bl: bl }; }); })();
+        var rd = await zdom, wbd = XLSX.read(new Uint8Array(await rd.bl.arrayBuffer()), { type: 'array' });
+        eq('E13 Domínio: arquivo só com a aba DOMINIO', [rd.nm, wbd.SheetNames.join(',')], ['Jornadas para a contabilidade.xlsx', 'CONTABILIDADE']);
+        var htmlD = Ex._htmlImpressao(sm);
+        veri('E14 PDF: blocos atual × proposta, revezamento, funcionários e Domínio', /BLOCO 1 – FUNCIONÁRIO/.test(htmlD) && /JORNADA ATUAL/.test(htmlD) && /PROPOSTA 5x2/.test(htmlD) && /REVEZAMENTO DE FOLGAS/.test(htmlD) && /JORNADAS PARA A CONTABILIDADE/.test(htmlD) && /HORÁRIOS A CADASTRAR/.test(htmlD) && /class="ei-atencao"|ei-quadro/.test(htmlD));
       } catch (e) { log('PULADO Excel (' + e.message + ')'); }
 
       // salvar/abrir (intercepta o download)

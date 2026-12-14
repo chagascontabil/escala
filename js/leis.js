@@ -18,6 +18,8 @@ Escala.leis = {
   // 'acordo' = sem acordo coletivo o limite diário continua 8h.
   transicao: { fim: '2027-12-15', diario: 504, semAcordo: 'liminar' },
 
+  escritorio: { nome: 'Chagas Contábil', email: '' },
+
   tetoRGPS: 8475.55,        // teto do RGPS em 2026; salário alto = 2,5 × teto (EC 141/2026, art. 8º)
   salarioAltoVezes: 2.5,
 

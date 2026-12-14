@@ -1296,6 +1296,48 @@
     igual(L2.base.fase, 'EC 141/2026, art. 6º, II');
   });
 
+  /* ---------- turnos e reforço ---------- */
+  var TT = { e: 480, si: 720, ri: 780, s: 1000 };
+  function diasTurno(n) { var a = []; for (var i = 0; i < 7; i++) a.push(i < n ? TT : null); return a; }
+
+  teste('reforço: loja seg–sáb, 4 vendedores hoje 6 dias → 24 ÷ 5 = 4,8 → precisa 5, falta 1', function () {
+    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    var r = M.reforco(sim);
+    igual(r.porGrupo.length, 1); igual(r.porGrupo[0].hoje, 4); igual(r.porGrupo[0].precisa, 5);
+    igual(r.faltam, 1); igual(r.custoMes, 2000);
+  });
+  teste('reforço: equipe seg–sex 5 dias → faltam 0; atual vazia → faltam 0', function () {
+    var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    igual(M.reforco(sim).faltam, 0);
+    sim.funcionarios.forEach(function (f) { f.atual = [null, null, null, null, null, null, null]; });
+    igual(M.reforco(sim).faltam, 0);
+  });
+  teste('turnos: padrões, limpar saneia e turno inexistente vira vazio', function () {
+    var s = M.novaSim(); igual(s.empresa.turnos, []); igual(M.novoFunc({}).turno, '');
+    s.empresa.turnos = [{ id: 'T 1!', nome: 'Manhã', dias: diasTurno(5) }, { id: 'x', nome: 'N'.repeat(50), dias: [{ e: 5, s: 1 }] }];
+    s.funcionarios = [M.novoFunc({ turno: 't1' }), M.novoFunc({ turno: 'zzz' })];
+    var l = Escala.seguranca.limpar(JSON.parse(JSON.stringify(s)));
+    igual(l.empresa.turnos[0].id, 't1'); igual(l.empresa.turnos[1].nome.length, 30);
+    igual(l.empresa.turnos[1].dias.length, 7); igual(l.empresa.turnos[1].dias[0], null);
+    igual(l.funcionarios[0].turno, 't1'); igual(l.funcionarios[1].turno, '');
+  });
+  teste('turnos: dois turnos de 3 pessoas → folgas equilibradas dentro de cada turno', function () {
+    var funcs = [];
+    ['t1', 't2'].forEach(function (t) { for (var i = 0; i < 3; i++) funcs.push({ grupo: 'Caixa', turno: t, atual: diasTurno(6) }); });
+    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], semanas: 4, funcs: funcs });
+    sim.empresa.turnos = [{ id: 't1', nome: 'Manhã', dias: diasTurno(6) }, { id: 't2', nome: 'Tarde', dias: diasTurno(6) }];
+    M.gerar(sim);
+    var cob = M.resumo(sim).coberturaTurno;
+    ['t1', 't2'].forEach(function (t) {
+      igual(cob[t].length, 28);
+      for (var i = 0; i < 28; i++) if (i % 7 < 6) verdade(cob[t][i] >= 1, t + ' sem ninguém no dia ' + i);
+    });
+    igual(M.resumo(sim).coberturaTurno === undefined, false);
+    // sem turnos, não há coberturaTurno
+    sim.empresa.turnos = []; sim.funcionarios.forEach(function (f) { f.turno = ''; });
+    igual(M.resumo(sim).coberturaTurno, undefined);
+  });
+
   /* ---------- saída ---------- */
   linhas.push('TOTAL: ' + nOk + ' ok, ' + nFalhou + ' falharam');
   var el = document.getElementById('resultado');

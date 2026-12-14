@@ -193,104 +193,236 @@
     });
   }
 
-  /* ---------- Excel ---------- */
-  function planilhas(sim) {
-    var fs = funcs(sim), nSem = semanasDe(sim), datas = datasDe(sim);
-    var val = validarSafe(sim), res = resumoSafe(sim), pf = res.porFunc || {};
-    var per = periodo(sim);
-    var ini = sim.config && sim.config.inicio ? fmtData(datas[0] || new Date()) : (per ? fmtData(per.ini) : '');
+  /* ---------- Relatório: dados comuns ao Excel e ao PDF (modelo padrão de simulação 5x2 do escritório) ---------- */
+  var RAMOS = { comercio: 'Comércio', servicos: 'Serviços', industria: 'Indústria', alimentacao: 'Alimentação', saude: 'Saúde', rural: 'Rural', outro: 'Outro' };
+  var DIAS_LONGO = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'];
+  var DIAS_CAP = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+  var INT_MIN = 1, INT_CURTO_MIN = 15, INTERJ_H = 11, FOLGAS_MIN = 2, META_FINAL = 40, FATOR = 5;   // = aba PARAMETROS do modelo
 
-    var r1 = [
-      ['Simulação de escala'],
-      ['Empresa', empresaNome(sim)],
-      ['CNPJ', (sim.empresa && sim.empresa.cnpj) || ''],
-      ['Jornada simulada', ((sim.config && sim.config.horas) || '') + 'h semanais'],
-      ['Início', ini],
-      ['Situação', conforme(sim, val) ? 'Conforme' : 'Com pendências'],
-      [],
-      ['Nome', 'Cargo', 'Salário', 'Horas/semana hoje', 'Horas/semana proposta', 'Divisor hoje', 'Divisor novo', 'Valor-hora hoje', 'Valor-hora novo', 'Aumento %']
-    ];
-    function r2(n) { return n == null || isNaN(n) ? '' : Math.round(n * 100) / 100; }
+  function ehNum(x) { return typeof x === 'number' && isFinite(x); }
+  function turnoOk(t) { return t && typeof t === 'object' && ehNum(t.e) && ehNum(t.s) ? t : null; }
+  function f1(m) { return (((m % 1440) + 1440) % 1440) / 1440; }      // minutos → fração do dia (hora de relógio)
+  function mod1(x) { return x - Math.floor(x); }
+  function r2(n) { return n == null || isNaN(n) ? '' : Math.round(n * 100) / 100; }
+
+  // uma linha do quadro (turno → frações do dia e horas do dia, como as fórmulas do modelo)
+  function diaCalc(t) {
+    t = turnoOk(t);
+    if (!t) return { t: null, h: 0 };
+    var e = f1(t.e), s = f1(t.s), si = ehNum(t.si) ? f1(t.si) : null, ri = ehNum(t.ri) ? f1(t.ri) : null;
+    return { t: t, e: e, si: si, ri: ri, s: s, h: si != null && ri != null ? mod1(si - e) + mod1(s - ri) : mod1(s - e) };
+  }
+  // coluna Verificação (mesma lógica da fórmula do modelo)
+  function verifDia(par, d, ant) {
+    if (!d.t) return 'FOLGA';
+    var lim = par.acordo ? par.limAmp : par.limDia;
+    var interv = d.si != null && d.ri != null ? mod1(d.ri - d.si) : 0;
+    if (d.h > lim / 24 + 0.0001) return (!par.acordo && d.h <= par.limAmp / 24 + 0.0001) ? 'DEPENDE DE ACT/CCT' : 'ACIMA DO LIMITE DIÁRIO';
+    if (d.h > 6 / 24 + 0.0001 && interv < INT_MIN / 24 - 0.0001) return 'INTERVALO MENOR QUE 1h';
+    if (d.h > 4 / 24 + 0.0001 && d.h <= 6 / 24 + 0.0001 && interv < INT_CURTO_MIN / 1440 - 0.0001) return 'INTERVALO MENOR QUE 15min';
+    if (ant.t) return mod1(d.e - ant.s) < INTERJ_H / 24 - 0.0001 ? 'INTERJORNADA MENOR QUE 11h' : 'OK';
+    return 'OK';
+  }
+  function lado(L, salario) {
+    var tot = 0, dias = 0;
+    L.forEach(function (d) { tot += d.h; if (d.t) dias++; });
+    var div = r2(tot * 24 * FATOR);
+    return { tot: tot, dias: dias, folgas: 7 - dias, dom: L[6].t ? 'NÃO' : 'SIM', div: div, hora: salario > 0 && div > 0 ? salario / div : '-' };
+  }
+  function calcBloco(par, atual, prop, salario) {
+    var A = atual.map(diaCalc), P = prop.map(diaCalc);
+    var ver = P.map(function (d, i) { return verifDia(par, d, P[(i + 6) % 7]); });
+    var la = lado(A, salario), lp = lado(P, salario), nOk = 0;
+    ver.forEach(function (v) { if (v === 'OK' || v === 'FOLGA') nOk++; });
+    var tp = lp.tot, sit = { conf: '', meta: '', alerta: '' };
+    if (tp !== 0) {
+      sit.conf = (tp * 24 <= par.horas + 0.001 && lp.folgas >= FOLGAS_MIN && nOk === 7) ? 'CONFORME' : 'VERIFICAR';
+      sit.meta = tp * 24 <= META_FINAL + 0.001 ? 'Já atende 40h (2027)' : 'Ajustar até 16/12/2027';
+      sit.alerta = lp.folgas < FOLGAS_MIN ? 'Menos de ' + FOLGAS_MIN + ' folgas' : (tp * 24 > par.horas + 0.001 ? 'Acima de ' + par.horas + 'h semanais' : '');
+    }
+    return {
+      A: A, P: P, ver: ver, la: la, lp: lp, sit: sit,
+      reducao: la.tot > lp.tot ? la.tot - lp.tot : 0,
+      aumento: (typeof la.hora === 'string' || typeof lp.hora === 'string') ? '-' : lp.hora / la.hora - 1
+    };
+  }
+
+  // proposta = semana 1 do motor; dia de feriado fechado (sem turno na semana) pega o turno da mesma posição noutra semana
+  function propostaSemana(sim, f) {
+    var tt = (semanaSafe(sim, f, 0).turnos || []).slice(0, 7), ef = f.escala || '';
+    for (var d = 0; d < 7; d++) {
+      if (!tt[d] && ef.charAt(d) === 'T' && ferFechado(sim, d)) {
+        for (var w = 1; w < semanasDe(sim); w++) { var s = semanaSafe(sim, f, w).turnos; if (s && s[d]) { tt[d] = s[d]; break; } }
+      }
+    }
+    while (tt.length < 7) tt.push(null);
+    return tt.map(turnoOk);
+  }
+  function atualDe(f) {
+    var a = (f.atual || []).slice(0, 7);
+    while (a.length < 7) a.push(null);
+    return a.map(turnoOk);
+  }
+  // folgas iguais em todas as semanas = dias fixos; senão rodízio
+  function padraoFolgas(f, nSem) {
+    var ef = f.escala || '', base = ef.slice(0, 7), fixo = true, minF = 7, maxF = 0, dows = [];
+    for (var w = 0; w < nSem; w++) {
+      var s = ef.slice(w * 7, w * 7 + 7);
+      if (s !== base) fixo = false;
+      var n = (s.match(/F/g) || []).length;
+      if (n < minF) minF = n;
+      if (n > maxF) maxF = n;
+    }
+    for (var d = 0; d < 7; d++) if (base.charAt(d) === 'F') dows.push(d);
+    return { fixo: fixo && ef.length >= 7, dows: dows, n: minF === maxF ? minF : minF };
+  }
+  function listaE(arr) {
+    if (arr.length < 2) return arr.join('');
+    return arr.slice(0, -1).join(', ') + ' e ' + arr[arr.length - 1];
+  }
+  // {0,1,2,3,4} → 'seg a sex'; {5} → 'sáb'
+  function diasTexto(set) {
+    var nomes = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'], partes = [], i = 0;
+    while (i < 7) {
+      if (!set[i]) { i++; continue; }
+      var j = i;
+      while (j + 1 < 7 && set[j + 1]) j++;
+      if (j - i >= 2) partes.push(nomes[i] + ' a ' + nomes[j]);
+      else for (var k = i; k <= j; k++) partes.push(nomes[k]);
+      i = j + 1;
+    }
+    return listaE(partes);
+  }
+  function chaveTurno(t) { return [t.e, t.si, t.ri, t.s].join(','); }
+
+  function relatorio(sim) {
+    var fs = funcs(sim), nSem = semanasDe(sim), datas = datasDe(sim), emp = sim.empresa || {}, cfg = sim.config || {};
+    var lim = {}; try { lim = M().limites ? M().limites(sim) || {} : {}; } catch (e) { lim = {}; }
+    var acordo = !!cfg.acordoColetivo, res = resumoSafe(sim), pf = res.porFunc || {}, val = validarSafe(sim);
+    var par = {
+      nome: T(emp.nome, 100), cnpj: T(emp.cnpj, 30), ramo: RAMOS[emp.ramo] || '', inicio: datas[0] || new Date(),
+      responsavel: (E.leis && E.leis.escritorio && E.leis.escritorio.nome) || 'Chagas Contábil',
+      horas: cfg.horas || 42, limDia: lim.diario ? lim.diario / 60 : 8, limAmp: acordo ? 10 : 8.4, acordo: acordo, semanas: nSem
+    };
+    var turnoNome = {};
+    (emp.turnos || []).forEach(function (t) { if (t && t.id) turnoNome[t.id] = T(t.nome, 40); });
+
+    // blocos: mesma jornada atual, mesma proposta e mesmo salário no mesmo bloco (nomes juntos só se couberem)
+    var grupos = [], idx = {};
     fs.forEach(function (f) {
-      var x = pf[f.id] || {};
-      r1.push([f.nome || '', f.cargo || '', f.salario || 0,
-        x.atualMin != null ? r2(x.atualMin / 60) : '', x.propostaMin != null ? r2(x.propostaMin / 60) : '',
-        x.divAtual != null ? x.divAtual : '', x.divNovo != null ? x.divNovo : '',
-        r2(x.horaAtual), r2(x.horaNova), r2(x.aumentoPct)]);
+      var at = atualDe(f), pr = propostaSemana(sim, f), sal = f.salario > 0 ? f.salario : 0;
+      var k = JSON.stringify([at, pr, sal]);
+      if (idx[k] == null) { idx[k] = grupos.length; grupos.push({ at: at, pr: pr, sal: sal, fs: [] }); }
+      grupos[idx[k]].fs.push(f);
+    });
+    var blocos = [], blocoDe = {};
+    grupos.forEach(function (g) {
+      var cur = null;
+      g.fs.forEach(function (f) {
+        var nome = T(f.nome, 80), cargo = T(f.cargo, 60);
+        if (cur) {
+          var nn = cur.nomes.concat([nome]).join(' / '), cc = cur.cargos.indexOf(cargo) >= 0 ? cur.cargos : cur.cargos.concat([cargo]);
+          if (nn.length <= 48 && cc.join(' / ').length <= 30) { cur.nomes.push(nome); cur.cargos = cc; cur.fs.push(f); blocoDe[f.id] = cur.n; return; }
+        }
+        cur = { n: blocos.length + 1, nomes: [nome], cargos: cargo ? [cargo] : [], fs: [f], g: g };
+        blocos.push(cur); blocoDe[f.id] = cur.n;
+      });
+    });
+    blocos.forEach(function (b) {
+      var rod = b.fs.some(function (f) { return !padraoFolgas(f, nSem).fixo; });
+      var tn = {}, ts = [];
+      b.fs.forEach(function (f) { var n = f.turno && turnoNome[f.turno]; if (n && !tn[n]) { tn[n] = 1; ts.push(n); } });
+      b.nomesTxt = b.nomes.join(' / ');
+      b.cargoTxt = b.cargos.join(' / ');
+      b.salario = b.g.sal > 0 ? b.g.sal : null;
+      b.nota = (ts.length ? 'Turno: ' + ts.join(' / ') + '. ' : '') + (rod ? 'Folgas em rodízio — ver REVEZAMENTO.' : '');
+      b.calc = calcBloco(par, b.g.at, b.g.pr, b.g.sal);
+    });
+
+    // revezamento
+    var rv = { linhas: [], cob: [], contT: [], datas: datas.slice(0, nSem * 7) }, cv = res.cobertura || [], j;
+    fs.forEach(function (f) {
+      var ef = f.escala || '', cel = [], sem = [], dom = 0, nT = 0, nF = 0, nFer = 0, w;
+      for (j = 0; j < nSem * 7; j++) {
+        var c = ef.charAt(j) === 'T' ? (ferFechado(sim, j) ? 'FER' : 'T') : 'F';
+        cel.push(c);
+        if (c === 'T') nT++; else if (c === 'F') nF++; else nFer++;
+        if (c === 'F' && datas[j] && datas[j].getDay() === 0) dom++;
+      }
+      for (w = 0; w < nSem; w++) sem.push(cel.slice(w * 7, w * 7 + 7).filter(function (x) { return x === 'F'; }).length);
+      var sit = 'VERIFICAR';
+      if (nT + nF + nFer === 0) sit = '';
+      else if (nT + nF + nFer < nSem * 7) sit = 'INCOMPLETO';
+      else if (Math.min.apply(null, sem) >= FOLGAS_MIN && dom >= 1) sit = 'CONFORME';
+      rv.linhas.push({ nome: T(f.nome, 80), cargo: T(f.cargo, 60), cel: cel, sem: sem, dom: dom, sit: sit });
+    });
+    for (j = 0; j < nSem * 7; j++) {
+      var n = 0;
+      rv.linhas.forEach(function (l) { if (l.cel[j] === 'T') n++; });
+      rv.contT.push(n);
+      rv.cob.push(!diaAberto(sim, j % 7) || ferFechado(sim, j) ? '–' : (cv[j] != null ? cv[j] : n));
+    }
+
+    // funcionários
+    var flist = fs.map(function (f, i) {
+      var x = pf[f.id] || {}, sm = semanaSafe(sim, f, 0);
+      var horasMes = x.divNovo != null ? x.divNovo : x.divAtual != null ? x.divAtual : r2(lado(atualDe(f).map(diaCalc), 0).tot * 24 * FATOR);
+      return { cod: i + 1, nome: T(f.nome, 80), cargo: T(f.cargo, 60), salario: f.salario > 0 ? f.salario : null, horasMes: horasMes, bloco: blocoDe[f.id] || '', _f: f, _sm: sm, _x: x };
+    });
+
+    // Domínio: horários distintos de toda a simulação + uma linha por funcionário
+    var hmap = {}, horarios = [];
+    flist.forEach(function (fl) {
+      for (var w = 0; w < nSem; w++) {
+        var tt = semanaSafe(sim, fl._f, w).turnos || [];
+        for (var d = 0; d < 7; d++) {
+          var t = turnoOk(tt[d]);
+          if (!t) continue;
+          var k = chaveTurno(t);
+          if (!hmap[k]) { hmap[k] = { cod: 'H' + (horarios.length + 1), t: t, dows: {}, d: diaCalc(t) }; horarios.push(hmap[k]); }
+          hmap[k].dows[d] = true;
+        }
+      }
+    });
+    horarios.forEach(function (h) { h.onde = diasTexto(h.dows); });
+    var dfuncs = flist.map(function (fl) {
+      var f = fl._f, conta = [{}, {}, {}, {}, {}, {}, {}], ordem = [[], [], [], [], [], [], []];
+      for (var w = 0; w < nSem; w++) {
+        var tt = semanaSafe(sim, f, w).turnos || [];
+        for (var d = 0; d < 7; d++) {
+          var t = turnoOk(tt[d]);
+          if (!t) continue;
+          var cod = hmap[chaveTurno(t)].cod;
+          if (!conta[d][cod]) { conta[d][cod] = 0; ordem[d].push(cod); }
+          conta[d][cod]++;
+        }
+      }
+      var dias = ordem.map(function (o, d) {
+        if (!o.length) return 'Folga';
+        o.sort(function (a, b) { return conta[d][b] - conta[d][a]; });
+        return o.join('/');
+      });
+      var pad = padraoFolgas(f, nSem), folgas;
+      if (pad.fixo) folgas = pad.dows.length ? listaE(pad.dows.map(function (d) { return DIAS_CAP[d]; })) : 'Sem folga fixa';
+      else folgas = pad.n + ' por semana, em rodízio — ver REVEZAMENTO';
+      var plan = fl._sm.planejado != null ? fl._sm.planejado : fl._sm.minutos;
+      return { nome: fl.nome, cargo: fl.cargo, turno: (f.turno && turnoNome[f.turno]) || '', jornada: plan != null ? plan : null,
+        horasMes: fl._x.divNovo != null ? fl._x.divNovo : (plan != null ? r2(plan / 60 * FATOR) : ''), dias: dias, folgas: folgas };
     });
 
     var pl = listaPendencias(sim, val);
-    var blocoAt = [];
-    if (pl.atencao) blocoAt.push(['Atenção', pl.atencao.texto.trim(), pl.atencao.base]);
-    pl.avisos.forEach(function (it, ix) { blocoAt.push([!pl.atencao && ix === 0 ? 'Atenção' : '', it.nome + ' — ' + textoPend(it), it.p.base || '']); });
-    if (blocoAt.length) r1.splice.apply(r1, [6, 0].concat(blocoAt));
-    [['A corrigir', pl.corrigir], ['Observações', pl.obs]].forEach(function (g) {
-      if (!g[1].length) return;
-      r1.push([]); r1.push([g[0]]);
-      g[1].forEach(function (it) { r1.push([it.nome, textoPend(it), it.p.base || '']); });
-    });
-
-    var cab = ['Funcionário'];
-    for (var i = 0; i < nSem * 7; i++) {
-      var d = datas[i];
-      cab.push(DIAS[i % 7] + (d ? ' ' + fmtCurto(d) : ''));
-    }
-    var r3 = [cab];
-    fs.forEach(function (f) {
-      var linha = [f.nome || ''], esc_ = f.escala || '';
-      for (var j = 0; j < nSem * 7; j++) linha.push(esc_.charAt(j) === 'T' ? (ferFechado(sim, j) ? 'Fer' : 'T') : 'F');
-      r3.push(linha);
-    });
-    var cob = ['Cobertura'], cv = res.cobertura || [];
-    for (var k = 0; k < nSem * 7; k++) cob.push(!diaAberto(sim, k % 7) || ferFechado(sim, k) ? '–' : (cv[k] != null ? cv[k] : ''));
-    r3.push(cob);
-
-    var r4 = [['Semana', 'Nome'].concat(DIAS).concat(['Total'])];
-    for (var w = 0; w < nSem; w++) {
-      fs.forEach(function (f) {
-        var t = textosSemana(sim, f, w);
-        r4.push([w + 1, f.nome || ''].concat(t.dias).concat([t.total]));
-      });
-    }
-
-    var lar2 = [{ wch: 14 }];
-    for (var c = 0; c < nSem * 7; c++) lar2.push({ wch: 10 });
-    return [
-      { nome: 'Resumo', linhas: r1, larguras: [{ wch: 28 }, { wch: 20 }, { wch: 12 }, { wch: 18 }, { wch: 20 }, { wch: 13 }, { wch: 12 }, { wch: 15 }, { wch: 14 }, { wch: 11 }] },
-      { nome: 'Escala', linhas: r3, larguras: [{ wch: 28 }].concat(lar2.slice(1)) },
-      { nome: 'Horários', linhas: r4, larguras: [{ wch: 8 }, { wch: 28 }, { wch: 24 }, { wch: 24 }, { wch: 24 }, { wch: 24 }, { wch: 24 }, { wch: 24 }, { wch: 24 }, { wch: 9 }] }
-    ];
-  }
-  // texto sempre como célula de texto; início de fórmula ganha apóstrofo; números continuam números
-  function celula(v) {
-    if (typeof v === 'number') return isFinite(v) ? { t: 'n', v: v } : { t: 's', v: '' };
-    if (v == null || v === '') return { t: 's', v: '' };
-    var s = T(v, 500);
-    if (/^[=+\-@\t\r]/.test(String(v)) || /^[=+\-@]/.test(s)) s = "'" + s;
-    return { t: 's', v: s };
-  }
-  function workbook(sim) {
-    return carregarXlsx().then(function () {
-      var X = window.XLSX;
-      if (!X) throw new Error('Não consegui carregar o gerador de Excel');
-      var wb = X.utils.book_new();
-      planilhas(sim).forEach(function (a) {
-        var ws = X.utils.aoa_to_sheet(a.linhas.map(function (l) { return l.map(celula); }));
-        ws['!cols'] = a.larguras;
-        X.utils.book_append_sheet(wb, ws, a.nome);
-      });
-      return wb;
-    });
-  }
-  function excel(sim) {
-    return workbook(sim).then(function (wb) {
-      var buf = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-      baixar('escala-' + arquivoSeguro(empresaNome(sim)) + '.xlsx',
-        new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    });
+    function conv(l) { return l.map(function (it) { return { nome: T(it.nome, 80), texto: textoPend(it), base: it.p.base || '' }; }); }
+    return {
+      par: par, datas: datas, ok: conforme(sim, val),
+      blocos: blocos, revez: rv,
+      funcs: flist.map(function (x) { return { cod: x.cod, nome: x.nome, cargo: x.cargo, salario: x.salario, horasMes: x.horasMes, bloco: x.bloco }; }),
+      dominio: { horarios: horarios, funcs: dfuncs },
+      conf: { atencao: pl.atencao, corrigir: conv(pl.corrigir), avisos: conv(pl.avisos), obs: conv(pl.obs) },
+      total: res.total || {}
+    };
   }
 
-  /* ---------- Impressão / PDF ---------- */
+  /* ---------- Impressão / PDF (mesmo relatório do Excel, no visual do modelo) ---------- */
   // o CSS de impressão vive em css/impressao.css (carregado pelo index.html); aqui só um cache de leitura para testes
   var cssTexto = '';
   try {
@@ -298,129 +430,147 @@
       fetch('css/impressao.css').then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) { cssTexto = t; }, function () {});
     }
   } catch (e) { /* sem cache */ }
+  function horaDias(x) {   // fração do dia → '08:24' / '44:00'
+    var m = Math.round(x * 1440);
+    return p2(Math.floor(m / 60)) + ':' + p2(m % 60);
+  }
+  function brl(n) {
+    var s = (Math.round(n * 100) / 100).toFixed(2).split('.');
+    return s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + s[1];
+  }
+  function celH(d, k) { return d.t && d[k] != null ? fmtHora(Math.round(d[k] * 1440)) : ''; }
+  function classeVerif(v) { return v === 'OK' ? 'ei-ok' : (v === 'FOLGA' ? 'ei-folga' : 'ei-ruim'); }
+  function htmlBloco(b) {
+    var c = b.calc, h = [];
+    h.push('<section class="ei-bloco"><div class="ei-barra">BLOCO ' + b.n + ' – FUNCIONÁRIO(S) / GRUPO COM O MESMO HORÁRIO</div>');
+    h.push('<div class="ei-ident"><span><b>Funcionário(s)</b> ' + esc(b.nomesTxt) + '</span><span><b>Cargo/Função</b> ' + esc(b.cargoTxt) + '</span><span><b>Salário (R$)</b> ' + (b.salario ? brl(b.salario) : '') + '</span></div>');
+    function tabela(L, prop) {
+      var t = ['<table class="ei-bl"><thead><tr><th>Dia</th><th>Entrada</th><th>Saída p/ Intervalo</th><th>Retorno</th><th>Saída</th><th>Horas/Dia</th>' + (prop ? '<th class="ei-vr">Verificação</th>' : '') + '</tr></thead><tbody>'];
+      L.forEach(function (d, i) {
+        t.push('<tr><td class="ei-dia">' + DIAS_LONGO[i] + '</td><td>' + celH(d, 'e') + '</td><td>' + celH(d, 'si') + '</td><td>' + celH(d, 'ri') + '</td><td>' + celH(d, 's') + '</td><td>' + (d.t ? horaDias(d.h) : '') + '</td>' +
+          (prop ? '<td class="ei-vr ' + classeVerif(c.ver[i]) + '">' + c.ver[i] + '</td>' : '') + '</tr>');
+      });
+      var l = prop ? c.lp : c.la;
+      function lin(rot, val, extra) { t.push('<tr><td class="ei-rot" colspan="5">' + rot + '</td><td class="ei-res">' + val + '</td>' + (prop ? (extra || '<td class="ei-vr ei-vazio"></td>') : '') + '</tr>'); }
+      lin('Total semanal', horaDias(l.tot), prop ? '<td class="ei-vr ei-sitt">SITUAÇÃO DA PROPOSTA</td>' : '');
+      lin('Dias trabalhados', l.dias, prop ? '<td class="ei-vr ' + (c.sit.conf === 'CONFORME' ? 'ei-ok' : (c.sit.conf ? 'ei-ruim' : 'ei-vazio')) + '">' + esc(c.sit.conf) + '</td>' : '');
+      lin('Folgas na semana', l.folgas, prop ? '<td class="ei-vr ei-meta">' + esc(c.sit.meta) + '</td>' : '');
+      lin('Domingo é folga?', l.dom, prop ? '<td class="ei-vr ei-alerta">' + esc(c.sit.alerta) + '</td>' : '');
+      lin('Divisor mensal (h)', String(l.div).replace('.', ','));
+      lin('Valor da hora (R$)', typeof l.hora === 'string' ? '-' : brl(l.hora));
+      if (prop) t.push('<tr><td class="ei-rot" colspan="5">Aumento do valor da hora (%)</td><td class="ei-res">' + (typeof c.aumento === 'string' ? '-' : num1(c.aumento * 100) + '%') + '</td><td class="ei-vr ei-vazio"></td></tr>');
+      else t.push('<tr><td class="ei-rot" colspan="5">Redução semanal de horas (atual – proposta)</td><td class="ei-res">' + horaDias(c.reducao) + '</td></tr>');
+      t.push('</tbody></table>');
+      return t.join('');
+    }
+    h.push('<div class="ei-lados"><div class="ei-lado ei-lado-a"><div class="ei-sub">JORNADA ATUAL</div>' + tabela(c.A, false) + '</div><div class="ei-lado ei-lado-p"><div class="ei-sub">PROPOSTA 5x2</div>' + tabela(c.P, true) + '</div></div>');
+    if (b.nota) h.push('<p class="ei-nota">' + esc(b.nota) + '</p>');
+    h.push('</section>');
+    return h.join('');
+  }
   function htmlImpressao(sim) {
-    var fs = funcs(sim), nSem = semanasDe(sim), datas = datasDe(sim);
-    var val = validarSafe(sim), res = resumoSafe(sim), tot = res.total || {};
-    var per = periodo(sim), horas = (sim.config && sim.config.horas) || '';
-    var ok = conforme(sim, val);
-    var h = [];
+    var rel = relatorio(sim), par = rel.par, fs = rel.funcs, nSem = par.semanas, datas = rel.datas;
+    var tot = rel.total || {}, h = [];
 
     h.push('<div class="ei-topo"><img class="ei-logo" src="assets/escala-logo.png" alt="Escala Mais+"><img class="ei-chagas" src="assets/CHAGAS_logo_horizontal_colorida.png" alt="Chagas Contábil"></div>');
-    h.push('<h1>Simulação de escala — ' + esc(empresaNome(sim) || 'sem nome') + '</h1>');
-    var meta = [];
-    if (sim.empresa && sim.empresa.cnpj) meta.push('CNPJ ' + esc(sim.empresa.cnpj));
-    meta.push(esc(horas) + 'h semanais');
-    if (per) meta.push(fmtData(per.ini) + ' a ' + fmtData(per.fim));
-    meta.push('<span class="ei-ok">' + (ok ? 'Conforme' : 'Com pendências') + '</span>');
-    h.push('<p class="ei-meta">' + meta.join(' · ') + '</p>');
+    h.push('<h1>SIMULAÇÃO DE ESCALA 5x2' + (par.nome ? ' — ' + esc(par.nome) : '') + '</h1>');
+    h.push('<p class="ei-meta"><b>Empresa:</b> ' + esc(par.nome) + ' &nbsp;|&nbsp; <b>CNPJ:</b> ' + esc(par.cnpj) + ' &nbsp;|&nbsp; <b>Limite semanal da fase:</b> ' + esc(par.horas) + 'h' +
+      (par.ramo ? ' &nbsp;|&nbsp; ' + esc(par.ramo) : '') + ' &nbsp;|&nbsp; <span class="ei-ok-t">' + (rel.ok ? 'Conforme' : 'Com pendências') + '</span></p>');
+    h.push('<p class="ei-meta">Escala a partir de ' + fmtData(par.inicio) + ' – ' + esc(par.responsavel) + '</p><div class="ei-faixa"></div>');
 
     var q = [];
-    if (tot.atualMin != null && tot.propostaMin != null) {
-      q.push('<div><small>Horas da equipe por semana</small><strong>' + esc(fmtDur(tot.atualMin)) + ' → ' + esc(fmtDur(tot.propostaMin)) + '</strong></div>');
-    }
-    if (tot.aumentoHoraPct != null && !isNaN(tot.aumentoHoraPct)) {
-      q.push('<div><small>Valor da hora de trabalho</small><strong>+' + num1(tot.aumentoHoraPct) + '%</strong></div>');
-    }
+    if (tot.atualMin != null && tot.propostaMin != null) q.push('<div><small>Horas da equipe por semana</small><strong>' + esc(fmtDur(tot.atualMin)) + ' → ' + esc(fmtDur(tot.propostaMin)) + '</strong></div>');
+    if (tot.aumentoHoraPct != null && !isNaN(tot.aumentoHoraPct)) q.push('<div><small>Valor da hora de trabalho</small><strong>+' + num1(tot.aumentoHoraPct) + '%</strong></div>');
     q.push('<div><small>Funcionários</small><strong>' + fs.length + '</strong></div>');
     h.push('<div class="ei-quadro">' + q.join('') + '</div>');
-    var plX = listaPendencias(sim, val), plA = plX.atencao;
-    if (plA || plX.avisos.length) {
+    var cf = rel.conf, plA = cf.atencao;
+    if (plA || cf.avisos.length) {
       h.push('<div class="ei-atencao"><b>Atenção</b>' + (plA ? ' ' + esc(plA.texto.trim()) + (plA.base ? ' <small>' + esc(plA.base) + '</small>' : '') : ''));
-      if (plX.avisos.length) {
+      if (cf.avisos.length) {
         h.push('<ul class="ei-pend">');
-        plX.avisos.slice(0, 40).forEach(function (it) {
-          h.push('<li><b>' + esc(it.nome) + '</b> — ' + esc(textoPend(it)) + (it.p.base ? ' <em>· ' + esc(it.p.base) + '</em>' : '') + '</li>');
-        });
-        if (plX.avisos.length > 40) h.push('<li>… e mais ' + (plX.avisos.length - 40) + '.</li>');
+        cf.avisos.slice(0, 40).forEach(function (it) { h.push('<li><b>' + esc(it.nome) + '</b> — ' + esc(it.texto) + (it.base ? ' <em>· ' + esc(it.base) + '</em>' : '') + '</li>'); });
+        if (cf.avisos.length > 40) h.push('<li>… e mais ' + (cf.avisos.length - 40) + '.</li>');
         h.push('</ul>');
       }
       h.push('</div>');
     }
 
-    // grade da escala, até 4 semanas por tabela
-    h.push('<h2>Escala do período</h2>');
-    var cob = res.cobertura || [], temFer = false;
+    // blocos: jornada atual × proposta 5x2
+    rel.blocos.forEach(function (b) { h.push(htmlBloco(b)); });
+
+    // revezamento (até 4 semanas por tabela)
+    h.push('<div class="ei-quebra"></div><div class="ei-barra">REVEZAMENTO DE FOLGAS 5x2 – ' + nSem + ' SEMANAS</div>');
+    var temFer = false, rv = rel.revez;
     for (var b = 0; b < nSem; b += 4) {
-      var fim = Math.min(nSem, b + 4);
-      var t = ['<table><thead><tr><th rowspan="2" class="ei-esq">Funcionário</th>'];
-      var row2 = ['<tr>'];
-      var esp = [];
-      for (var w = b; w < fim; w++) {
+      var fim = Math.min(nSem, b + 4), ultimo = fim >= nSem, w, d, i;
+      var t = ['<table class="ei-rev"><thead><tr><th rowspan="2" class="ei-esq">Funcionário</th><th rowspan="2" class="ei-esq">Cargo</th>'];
+      var row2 = ['<tr>'], esp = [];
+      for (w = b; w < fim; w++) {
         t.push('<th class="ei-sem" colspan="7">Semana ' + (w + 1) + '</th>');
-        for (var d = 0; d < 7; d++) {
-          var dt = datas[w * 7 + d], fer = dt ? feriadoDe(dt) : null;
-          var ehEsp = d === 6 || !!fer;
+        for (d = 0; d < 7; d++) {
+          var dt = datas[w * 7 + d], fer = dt ? feriadoDe(dt) : null, ehEsp = d === 6 || !!fer;
           esp.push(ehEsp);
-          row2.push('<th class="' + (ehEsp ? 'ei-esp' : '') + '"' + '>' + DIAS[d] + '<br>' + (dt ? fmtCurto(dt) : '') + '</th>');
+          row2.push('<th class="' + (ehEsp ? 'ei-esp' : '') + '">' + DIAS[d] + '<br>' + (dt ? fmtCurto(dt) : '') + '</th>');
         }
       }
+      for (w = b; w < fim; w++) t.push('<th rowspan="2">Folgas S' + (w + 1) + '</th>');
+      if (ultimo) t.push('<th rowspan="2">Domingos de folga</th><th rowspan="2">Situação</th>');
       t.push('</tr>'); row2.push('</tr>');
       t.push(row2.join('') + '</thead><tbody>');
-      fs.forEach(function (f) {
-        var e = f.escala || '';
-        t.push('<tr><td class="ei-nome">' + esc(f.nome) + '</td>');
-        for (var i = b * 7, k = 0; i < fim * 7; i++, k++) {
-          var tr = e.charAt(i) === 'T', fch = tr && ferFechado(sim, i);
+      rv.linhas.forEach(function (l) {
+        t.push('<tr><td class="ei-nome">' + esc(l.nome) + '</td><td class="ei-cargo">' + esc(l.cargo) + '</td>');
+        for (i = b * 7; i < fim * 7; i++) {
+          var cl = l.cel[i], fch = cl === 'FER';
           if (fch) temFer = true;
-          t.push('<td class="' + (fch ? 'ei-fer' : tr ? 'ei-t' : 'ei-f') + (esp[k] ? ' ei-esp' : '') + '">' + (fch ? 'Fer' : tr ? '' : 'F') + '</td>');
+          t.push('<td class="' + (fch ? 'ei-fer' : cl === 'T' ? 'ei-t' : 'ei-f') + (esp[i - b * 7] ? ' ei-esp' : '') + '">' + (fch ? 'Fer' : cl) + '</td>');
         }
+        for (w = b; w < fim; w++) t.push('<td class="' + (l.sem[w] < FOLGAS_MIN ? 'ei-ruim' : '') + '">' + l.sem[w] + '</td>');
+        if (ultimo) t.push('<td>' + l.dom + '</td><td class="' + (l.sit === 'CONFORME' ? 'ei-ok' : (l.sit ? 'ei-ruim' : '')) + '">' + esc(l.sit) + '</td>');
         t.push('</tr>');
       });
-      t.push('<tr class="ei-cob"><td class="ei-nome">Cobertura</td>');
-      for (var c = b * 7; c < fim * 7; c++) t.push('<td>' + (!diaAberto(sim, c % 7) || ferFechado(sim, c) ? '–' : (cob[c] != null ? cob[c] : '')) + '</td>');
-      t.push('</tr></tbody></table>');
+      t.push('<tr class="ei-cob"><td class="ei-nome" colspan="2">Cobertura (pessoas trabalhando)</td>');
+      for (i = b * 7; i < fim * 7; i++) t.push('<td>' + rv.cob[i] + '</td>');
+      t.push('<td colspan="' + ((fim - b) + (ultimo ? 2 : 0)) + '"></td></tr></tbody></table>');
       h.push(t.join(''));
     }
+    h.push('<p class="ei-legenda"><span class="ei-amostra"></span> T trabalho &nbsp;·&nbsp; <b>F</b> folga &nbsp;·&nbsp; ' + (temFer ? '<b>Fer</b> feriado (empresa fechada) &nbsp;·&nbsp; ' : '') +
+      'cobertura = quantas pessoas trabalham no dia (– = fechado). Regras: mínimo de 2 folgas em cada semana (EC 141/2026), uma preferencialmente no domingo. Comércio: domingo de folga pelo menos 1 vez a cada 3 semanas (Lei 10.101/2000, art. 6º, parágrafo único) — veja também a convenção coletiva. Semana de segunda a domingo.</p>');
 
-    h.push('<p class="ei-legenda"><span class="ei-amostra"></span> dia de trabalho &nbsp;·&nbsp; <b>F</b> folga &nbsp;·&nbsp; ' + (temFer ? '<b>Fer</b> feriado (empresa fechada) &nbsp;·&nbsp; ' : '') + 'cobertura = quantas pessoas trabalham no dia (– = fechado)</p>');
+    // funcionários
+    h.push('<div class="ei-barra">FUNCIONÁRIOS – QUADRO DE HORÁRIO DE TRABALHO</div>');
+    h.push('<table class="ei-fun"><thead><tr><th>Código</th><th class="ei-esq">Nome</th><th class="ei-esq">Cargo</th><th>Admissão</th><th>Salário (R$)</th><th>Horas/mês</th><th>Bloco</th></tr></thead><tbody>' +
+      fs.map(function (x) { return '<tr><td>' + x.cod + '</td><td class="ei-nome">' + esc(x.nome) + '</td><td class="ei-esq">' + esc(x.cargo) + '</td><td></td><td>' + (x.salario ? brl(x.salario) : '') + '</td><td>' + esc(x.horasMes) + '</td><td>' + esc(x.bloco) + '</td></tr>'; }).join('') +
+      '</tbody></table>');
 
-    // horários por funcionário
-    h.push('<div class="ei-quebra"></div><h2>Horários por funcionário</h2>');
-    var th = '<table class="ei-hor"><thead><tr><th class="ei-esq">Funcionário</th><th>Semana</th>' +
-      DIAS.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '<th>Total</th></tr></thead><tbody>';
-    var linhasH = [];
-    fs.forEach(function (f) {
-      var grupos = [], idx = {};
-      for (var w = 0; w < nSem; w++) {
-        var ts = textosSemana(sim, f, w), chave = ts.dias.join('|') + '#' + ts.total;
-        if (idx[chave] == null) { idx[chave] = grupos.length; grupos.push({ ts: ts, sem: [] }); }
-        grupos[idx[chave]].sem.push(w + 1);
-      }
-      // mesmo horário em todos os dias de trabalho de todas as semanas: uma linha só (as folgas estão na grade)
-      var textos = {}, totais = {};
-      grupos.forEach(function (g) { g.ts.dias.forEach(function (x) { if (x !== 'Folga') textos[x] = 1; }); totais[g.ts.total] = 1; });
-      var chavesT = Object.keys(textos);
-      if (grupos.length > 1 && chavesT.length === 1) {
-        var tt = Object.keys(totais);
-        linhasH.push('<tr><td class="ei-nome">' + esc(f.nome) + '</td><td>' + (nSem === 1 ? 'Semana 1' : 'Todas as semanas') + '</td>' +
-          '<td colspan="7">' + esc(chavesT[0]) + ' nos dias de trabalho (as folgas estão na escala acima)</td>' +
-          '<td><b>' + esc(tt.length === 1 ? tt[0] : 'varia') + '</b></td></tr>');
-        return;
-      }
-      grupos.forEach(function (g, gi) {
-        var rot = grupos.length === 1 ? (nSem === 1 ? 'Semana 1' : 'Todas as semanas')
-          : (g.sem.length === 1 ? 'Semana ' + g.sem[0] : 'Semanas ' + g.sem.slice(0, -1).join(', ') + ' e ' + g.sem[g.sem.length - 1]);
-        linhasH.push('<tr><td class="ei-nome">' + (gi === 0 ? esc(f.nome) : '') + '</td><td>' + esc(rot) + '</td>' +
-          g.ts.dias.map(function (x) { return '<td class="' + (x === 'Folga' ? 'ei-folga' : '') + '">' + esc(x) + '</td>'; }).join('') +
-          '<td><b>' + esc(g.ts.total) + '</b></td></tr>');
-      });
-    });
-    h.push(th + linhasH.join('') + '</tbody></table>');
+    // Domínio
+    h.push('<div class="ei-quebra"></div>' + htmlDominio(rel));
 
     // pendências: "A corrigir" e "Observações" (seção vazia não aparece)
-    var pl = listaPendencias(sim, val);
-    [['A corrigir', pl.corrigir], ['Observações', pl.obs]].forEach(function (g) {
+    [['A corrigir', cf.corrigir], ['Observações', cf.obs]].forEach(function (g) {
       if (!g[1].length) return;
       h.push('<h2>' + g[0] + '</h2><ul class="ei-pend">');
-      g[1].slice(0, 40).forEach(function (it) {
-        h.push('<li><b>' + esc(it.nome) + '</b> — ' + esc(textoPend(it)) + (it.p.base ? ' <em>· ' + esc(it.p.base) + '</em>' : '') + '</li>');
-      });
+      g[1].slice(0, 40).forEach(function (it) { h.push('<li><b>' + esc(it.nome) + '</b> — ' + esc(it.texto) + (it.base ? ' <em>· ' + esc(it.base) + '</em>' : '') + '</li>'); });
       if (g[1].length > 40) h.push('<li>… e mais ' + (g[1].length - 40) + '.</li>');
       h.push('</ul>');
     });
 
-    h.push('<div class="ei-rodape">Simulação gerada em ' + fmtData(new Date()) + ' — Chagas Contábil. Confira a convenção coletiva da categoria.</div>');
+    h.push('<div class="ei-rodape">Simulação gerada em ' + fmtData(new Date()) + ' — ' + esc(par.responsavel) + '. Confira a convenção coletiva da categoria.</div>');
     return '<div id="escala-impressao">' + h.join('') + '</div>';
+  }
+  function htmlDominio(rel) {
+    var dm = rel.dominio, h = [];
+    h.push('<div class="ei-barra">JORNADAS PARA A CONTABILIDADE</div><p class="ei-nota">Resumo das jornadas para a contabilidade: os horários usados (quadro 1) e o horário de cada funcionário em cada dia (quadro 2).</p>');
+    h.push('<div class="ei-sub ei-sub-l">1. HORÁRIOS A CADASTRAR</div><table class="ei-dom1"><thead><tr><th>Código</th><th>Entrada</th><th>Saída p/ intervalo</th><th>Retorno</th><th>Saída</th><th>Horas/dia</th><th class="ei-esq">Onde é usado</th></tr></thead><tbody>' +
+      dm.horarios.map(function (x) {
+        return '<tr><td><b>' + x.cod + '</b></td><td>' + fmtHora(x.t.e) + '</td><td>' + (ehNum(x.t.si) ? fmtHora(x.t.si) : '') + '</td><td>' + (ehNum(x.t.ri) ? fmtHora(x.t.ri) : '') + '</td><td>' + fmtHora(x.t.s) + '</td><td>' + horaDias(x.d.h) + '</td><td class="ei-esq">' + esc(x.onde) + '</td></tr>';
+      }).join('') + '</tbody></table>');
+    h.push('<div class="ei-sub ei-sub-l">2. FUNCIONÁRIOS</div><table class="ei-dom2"><thead><tr><th class="ei-esq">Nome</th><th class="ei-esq">Cargo</th><th>Turno</th><th>Jornada semanal</th><th>Horas/mês</th>' +
+      DIAS_CAP.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '<th class="ei-esq">Folgas</th></tr></thead><tbody>' +
+      dm.funcs.map(function (x) {
+        return '<tr><td class="ei-nome">' + esc(x.nome) + '</td><td class="ei-esq">' + esc(x.cargo) + '</td><td>' + esc(x.turno) + '</td><td>' + (x.jornada != null ? esc(fmtDur(x.jornada)) : '') + '</td><td>' + esc(x.horasMes) + '</td>' +
+          x.dias.map(function (c) { return '<td class="' + (c === 'Folga' ? 'ei-f' : '') + '">' + esc(c) + '</td>'; }).join('') + '<td class="ei-esq">' + esc(x.folgas) + '</td></tr>';
+      }).join('') + '</tbody></table>');
+    return '<div class="ei-dominio">' + h.join('') + '</div>';
   }
 
   function imprimir(sim) {
@@ -440,7 +590,7 @@
     }
     window.addEventListener('afterprint', limpar);
 
-    var img = div.querySelector('img'), disparou = false;
+    var disparou = false;
     function imprime() {
       if (disparou) return;
       disparou = true;
@@ -457,13 +607,47 @@
     Promise.race([pronto, espera]).then(function () { setTimeout(imprime, 30); });
   }
 
+  /* ---------- Excel: .xlsx escrito direto em OOXML (js/relatorio-xlsx.js + js/relatorio-modelo.js, carregados só aqui) ---------- */
+  var promRel = null;
+  function carregarScript(src) {
+    return new Promise(function (ok, err) {
+      var sc = document.createElement('script');
+      sc.src = src; sc.async = true;
+      sc.onload = function () { ok(); };
+      sc.onerror = function () { sc.remove(); err(new Error('Não consegui carregar o gerador de Excel')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function carregarRelatorio() {
+    if (E.relatorioXlsx && E.relatorioModelo) return Promise.resolve();
+    if (promRel) return promRel;
+    promRel = carregarScript('js/relatorio-modelo.js').then(function () { return carregarScript('js/relatorio-xlsx.js'); })
+      .then(function () { if (!E.relatorioXlsx || !E.relatorioModelo) throw new Error('Não consegui carregar o gerador de Excel'); }, function (e) { promRel = null; throw e; });
+    return promRel;
+  }
+  var MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  function arquivoExcel(sim) {
+    return carregarRelatorio().then(function () { return E.relatorioXlsx.gerar(relatorio(sim), {}); }).then(function (bytes) {
+      return new File([bytes], 'escala-' + arquivoSeguro(empresaNome(sim)) + '.xlsx', { type: MIME_XLSX });
+    });
+  }
+  function excel(sim) {
+    return arquivoExcel(sim).then(function (file) { baixar(file.name, file); });
+  }
+  function dominio(sim) {
+    return carregarRelatorio().then(function () { return E.relatorioXlsx.gerar(relatorio(sim), { soDominio: true }); }).then(function (bytes) {
+      baixar('Jornadas para a contabilidade.xlsx', new Blob([bytes], { type: MIME_XLSX }));
+    });
+  }
+
   E.exportar = {
     salvar: salvar,
     abrir: abrir,
     excel: excel,
+    arquivoExcel: arquivoExcel,
+    dominio: dominio,
     imprimir: imprimir,
-    _planilhas: planilhas,
-    _workbook: workbook,
+    _relatorio: relatorio,
     _htmlImpressao: htmlImpressao,
     _css: function () { return cssTexto; }
   };

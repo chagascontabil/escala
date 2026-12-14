@@ -772,3 +772,36 @@ button.selo-av { border: 0; min-height: 40px; cursor: pointer; }
 .p .msg b { overflow-wrap: anywhere; }
 .rodape .link { min-height: 0; display: inline-block; padding: 2px 4px; position: relative; }
 .rodape .link::after { content: ""; position: absolute; left: -4px; right: -4px; top: -14px; bottom: -14px; }
+
+/* ---------- turnos, reforço, histórico, enviar ---------- */
+.turnos { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.turno { border: 1.5px solid var(--linha); border-radius: 14px; padding: 10px 12px; }
+.turno-cab { display: flex; gap: 8px; align-items: center; }
+.turno-cab .in { flex: 1 1 auto; min-width: 0; }
+.sel-tn { flex: none; max-width: 38%; min-height: 40px; border: 1.5px solid var(--linha); border-radius: 10px; background: #fff; font: inherit; font-size: 13px; color: var(--marinho); }
+.turno summary { cursor: pointer; padding: 8px 0 4px; font-size: 13px; color: var(--petroleo); font-weight: 600; }
+.tn-sub { font-size: 14px; color: var(--royal); margin-top: 6px; }
+.tn-grupo { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--linha2); }
+.tn-gcab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--petroleo); }
+.tn-todos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; }
+.tn-pessoa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+.tn-nome { font-weight: 600; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.reforco { display: flex; align-items: center; gap: 8px 12px; flex: 1 0 100%; padding: 8px 14px; background: var(--fundo); border: 1.5px dashed var(--linha); border-radius: 12px; font-size: 13px; color: var(--petroleo); }
+.rf-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rf-t b { color: var(--marinho); }
+.rf-t small { font-size: 12px; }
+.reforco .link { flex: none; }
+.hist-card { margin-bottom: 16px; padding: 14px 16px; }
+.hist-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hist-cab h2 { font-size: 16px; color: var(--royal); }
+.hist { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.hist li { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--linha2); }
+.hist-abrir { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; background: none; padding: 8px 4px; min-height: 48px; text-align: left; font: inherit; color: var(--marinho); }
+.hist-abrir:hover { background: var(--fundo); }
+.hist-abrir b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-abrir small { color: var(--petroleo); font-size: 12px; }
+.toast-ac { margin-left: 10px; border: 0; background: none; color: var(--verde); font: inherit; font-weight: 700; text-decoration: underline; min-height: 32px; cursor: pointer; }
+.tg-turno { min-height: 24px; padding: 0 6px; }
+.grade tfoot tr.cvt td, .grade tfoot tr.cvt th { position: static; font-weight: 600; color: var(--petroleo); }
+.so-cel { display: none; }
+@media (max-width: 720px) { .so-desk { display: none; } .so-cel { display: block; } }
