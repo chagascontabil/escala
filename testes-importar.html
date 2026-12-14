@@ -288,6 +288,41 @@
       eq('docx: tabela lida', r.linhas.map(function (l) { return [l.nome, l.cargo, l.horasSemanais]; }), [['Fulano Teste Um', 'Vendedor', 42], ['Ciclana Teste Dois', 'Caixa', 42]]);
     } catch (e) { veri('docx: tabela lida', false, e.message); }
 
+    // planilha da contabilidade gerada pelo sistema: legenda de horários (Código…) + quadro Funcionários com códigos por dia ("H1/H2", "Folga")
+    var matC = [['JORNADAS PARA A CONTABILIDADE'], [], ['1. HORÁRIOS A CADASTRAR'],
+      ['Código', 'Entrada', 'Saída p/ intervalo', 'Retorno', 'Saída', 'Horas/dia', 'Onde é usado'],
+      ['H1', '08:00', '12:00', '13:00', '17:00', '08:00', 'seg a sex'], ['H2', '13:00', '16:00', '16:15', '22:00', '08:45', 'seg a sex'], ['H3', '08:00', '', '', '12:00', '04:00', 'sáb'], [],
+      ['2. FUNCIONÁRIOS'], ['Nome', 'Cargo', 'Turno', 'Jornada semanal', 'Horas/mês', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom', 'Folgas'],
+      ['ANA TESTE', 'VENDEDOR', 'Manhã', '42h', 210, 'H1', 'H1', 'H1', 'H1/H1', 'Folga', 'H3', 'Folga', 'rodízio'],
+      ['BIA TESTE', 'CAIXA', 'Tarde', '40h', 200, 'H2', 'H2', 'Folga', 'H2', 'H2', 'H3', 'Folga', 'rodízio']];
+    r = I.tabela(matC);
+    eq('contabilidade: turno pelo código, jornada semanal, turno não é cargo', r.linhas.map(function (l) { return [l.nome, l.cargo, l.horasSemanais, l.turno]; }),
+      [['Ana Teste', 'Vendedor', 42, { e: 480, si: 720, ri: 780, s: 1020 }], ['Bia Teste', 'Caixa', 40, { e: 780, si: 960, ri: 975, s: 1320 }]]);
+    veri('contabilidade: sem salário nas Horas/mês', r.linhas.every(function (l) { return l.salario == null; }));
+
+    // PDF do relatório do sistema (layout de texto): blocos Funcionário(s)/Cargo/Salário + JORNADA ATUAL ao lado de PROPOSTA; vários nomes por bloco
+    function blocoPdf(y0, nomes, cargo, sal, ent) {
+      var o = [itw('Funcionário(s)', 40, y0, 60), itw(nomes, 106, y0, nomes.length * 3.5), itw('Cargo/Função', 400, y0, 59), itw(cargo, 465, y0, 40), itw('Salário (R$)', 530, y0, 47), itw(sal, 583, y0, 32)];
+      var cab = [['Dia', 68, 11], ['Entrada', 121, 26], ['Saída p/ Intervalo', 171, 58], ['Retorno', 252, 27], ['Saída', 295, 19], ['Horas/Dia', 331, 33]];
+      var yh = y0 - 36; cab.forEach(function (c) { o.push(itw(c[0], c[1], yh, c[2])); });
+      o.push(itw('Dia', 413, yh, 11), itw('Entrada', 462, yh, 26), itw('Verificação', 732, yh, 38));
+      ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'].forEach(function (d, k) {
+        var y = yh - 14 - k * 13;
+        o.push(itw(d, 37, y, 50), itw(d, 386, y, 50));
+        if (k < 5) { o.push(itw(ent[0], 124, y, 21), itw(ent[1], 191, y, 18), itw(ent[2], 256, y, 19), itw(ent[3], 295, y, 19), itw('08:00', 337, y, 21), itw(ent[0], 464, y, 21)); }
+        else o.push(itw('FOLGA', 739, y, 24));
+      });
+      o.push(itw('Total semanal', 37, yh - 100, 54), itw('40:00', 336, yh - 100, 23));
+      return o;
+    }
+    r = I._pdfItens([blocoPdf(549, 'Ana Teste', 'Vendedor', '1.950,00', ['08:00', '12:00', '14:00', '18:00']).concat(
+      blocoPdf(380, 'Bia Teste / Caio Teste', 'Caixa', '1.850,00', ['13:00', '16:00', '16:15', '22:00'])),
+      [itw('FUNCIONÁRIOS – QUADRO DE HORÁRIO DE TRABALHO', 40, 700, 200), itw('Código', 40, 680, 30), itw('Nome', 90, 680, 25), itw('Cargo', 250, 680, 25),
+       itw('Ana Teste', 90, 665, 40), itw('Vendedor', 250, 665, 35)]]);
+    eq('pdf do sistema: pessoas, salário e jornada atual, sem duplicar', r.linhas.map(function (l) { return [l.nome, l.cargo, l.salario, l.turno]; }),
+      [['Ana Teste', 'Vendedor', 1950, { e: 480, si: 720, ri: 840, s: 1080 }], ['Bia Teste', 'Caixa', 1850, { e: 780, si: 960, ri: 975, s: 1320 }],
+       ['Caio Teste', 'Caixa', 1850, { e: 780, si: 960, ri: 975, s: 1320 }]]);
+
     // arquivo(): CSV UTF-8 com BOM
     var bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
     var corpo = new TextEncoder().encode('Nome;Salário\nJoão Pereira;1.518,00\n');

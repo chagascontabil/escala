@@ -198,7 +198,7 @@ Ao atribuir um turno, a interface copia `dias` para `f.atual` e chama `propostaI
 
 **Reforço de equipe** — `Escala.motor.reforco(sim) → { faltam, custoMes, porGrupo: [{ grupo, turno, hoje, precisa, faltam, salarioMedio }] }`: quantas pessoas a mais cada grupo (+turno) precisa para manter, em todos os dias, a mesma quantidade de gente que trabalha hoje (`f.atual`). `precisa = max(teto(dias-pessoa de hoje ÷ dias de trabalho por pessoa na nova escala), teto(minutos de hoje ÷ metaSemanal))`; `faltam = max(0, precisa − hoje)`. Sem `f.atual` preenchida → `faltam = 0`.
 
-**Escritório** — `Escala.leis.escritorio = { nome: 'Chagas Contábil', email: '' }` (e-mail a definir; vazio = o botão abre o e-mail sem destinatário).
+**Escritório** — `Escala.leis.escritorio = { nome: 'Chagas Contábil', email: 'rh@chagascontabil.com.br' }` (vazio = o botão abre o e-mail sem destinatário).
 
 **Exportação nova** (`Escala.exportar`):
 ```

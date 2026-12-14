@@ -781,6 +781,7 @@
     var t = txt(c);
     if (!t || t.length > 40) return null;
     if (cod && cod[t.toUpperCase()]) return 'faixa';
+    if (cod && /\//.test(t) && t.split('/').every(function (x) { return cod[x.trim().toUpperCase()]; })) return 'faixa';
     if (RE_CODIGO.test(t)) return 'palavra';
     if (/^\d{1,2}[:hH]\d{2}$/.test(t)) return 'hora';
     var v = temposDe(t);
@@ -794,13 +795,26 @@
   function textoTurno(t) {
     return t.si != null ? horaTxt(t.e) + ' ' + horaTxt(t.si) + ' ' + horaTxt(t.ri) + ' ' + horaTxt(t.s) : horaTxt(t.e) + ' ' + horaTxt(t.s);
   }
-  var CAMPOS_EXTRA = [['grupo', 'Setor'], ['salario', 'Salário'], ['sexo', 'Sexo'], ['nascimento', 'Nascimento']];
+  var CAMPOS_EXTRA = [['horas', 'Horas semanais'], ['grupo', 'Setor'], ['salario', 'Salário'], ['sexo', 'Sexo'], ['nascimento', 'Nascimento']];
   // m: matriz com dias nas colunas. Devolve matriz [Nome, Cargo, …, Horário] (uma linha por pessoa) ou null
   function gradeParaMatriz(m) {
     var pessoas = {}, ordem = [], blocos = 0, hdrOk = false;
     var cab = null, cod = {}, ncod = 0;
+    // legenda com cabeçalho (Código | Entrada | Saída p/ intervalo | Retorno | Saída | Horas/dia): lê só as 4 colunas de horário
+    m.forEach(function (hrow, hr) {
+      var ce = -1, h = hrow || [];
+      for (var q = 0; q < h.length; q++) if (norm(h[q]) === 'entrada') { ce = q; break; }
+      if (ce < 0 || !/saida/.test(norm(h[ce + 1])) || !/retorno|volta/.test(norm(h[ce + 2])) || !/saida/.test(norm(h[ce + 3]))) return;
+      for (var q2 = hr + 1; q2 < m.length; q2++) {
+        var d = m[q2] || [], c0 = txt(d[ce - 1] != null && ce > 0 ? d[ce - 1] : d[0]);
+        if (!RE_CODIGO.test(c0)) break;
+        var tt2 = montaTurno(temposDe([d[ce], d[ce + 1], d[ce + 2], d[ce + 3]].map(txt).filter(function (x) { return x !== ''; }).join(' ')));
+        if (tt2) { cod[c0.toUpperCase()] = tt2; ncod++; }
+      }
+    });
     // legenda de horários por código (H1 = 08:00 11:00 12:36 18:00)
     m.forEach(function (row) {
+      if (row && RE_CODIGO.test(txt(row[0])) && cod[txt(row[0]).toUpperCase()]) return;
       var ne = (row || []).map(txt).filter(function (x) { return x !== ''; });
       if (ne.length < 3 || !RE_CODIGO.test(ne[0])) return;
       var tm = ne.slice(1).filter(function (x) { return /^\d{1,2}:\d{2}$/.test(x); });
@@ -814,6 +828,7 @@
         // cabeçalho de dias: título dos campos à esquerda/direita
         var hr = row.map(function (c, k) { return dias.indexOf(k) >= 0 ? '' : c; });
         cab = { dias: dias, mp: mapa(hr), first: dias[0] };
+        if (cab.mp.horas && !/jornada/.test(norm(hr[cab.mp.horas.col]))) delete cab.mp.horas;   // só 'Jornada semanal' vale (não 'Horas na semana' trabalhadas)
         blocos++;
         continue;
       }
@@ -822,7 +837,12 @@
       cab.dias.forEach(function (j) {
         var tp = tipoGrade(row[j], cod);
         if (tp) g++;
-        if (tp === 'faixa') { var tt = cod[txt(row[j]).toUpperCase()] || montaTurno(temposDe(row[j])); if (tt) faixas.push(tt); }
+        if (tp === 'faixa') {
+          var cj = txt(row[j]).toUpperCase();
+          if (cod[cj]) faixas.push(cod[cj]);
+          else if (/\//.test(cj) && cj.split('/').every(function (x) { return cod[x.trim()]; })) cj.split('/').forEach(function (x) { faixas.push(cod[x.trim()]); });
+          else { var tt = montaTurno(temposDe(row[j])); if (tt) faixas.push(tt); }
+        }
       });
       if (g < minG) continue;
       var mp = cab.mp, ncol, ccol;
@@ -854,6 +874,36 @@
     });
     out._grade = { blocos: blocos, titulos: hdrOk };
     return out;
+  }
+
+  // PDF do relatório do próprio sistema: blocos "Funcionário(s) … Cargo/Função … Salário" + tabela JORNADA ATUAL (colunas ligadas pelo x do cabeçalho)
+  function blocosPdf(pgs) {
+    var out = [], achou = false;
+    pgs.forEach(function (lin) {
+      var hdr = null, lim = 0;
+      lin.forEach(function (l) {
+        var cs = l.cels.slice().sort(function (a, b) { return a.x - b.x; }), tx = cs.map(function (c) { return c.s; });
+        if (tx.some(function (t) { return rotuloBloco(t) === 'nome'; }) && tx.some(function (t) { return rotuloBloco(t) === 'cargo'; })) { out.push(tx); hdr = null; achou = true; return; }
+        if (!achou) return;
+        var ie = -1;
+        for (var k = 0; k < cs.length; k++) if (norm(cs[k].s) === 'entrada') { ie = k; break; }
+        if (!hdr && ie >= 1 && norm(cs[ie - 1].s) === 'dia' && cs.length >= ie + 5) {
+          hdr = cs.slice(ie - 1, ie + 5); lim = hdr[5].fim + 10;
+          out.push(hdr.map(function (c) { return c.s; }));
+          return;
+        }
+        if (!hdr) return;
+        var row = ['', '', '', '', '', ''], n = 0;
+        cs.forEach(function (c) {
+          if (c.x >= lim) return;
+          var best = 0, bd = Infinity, ct = (c.x + c.fim) / 2;
+          hdr.forEach(function (h, k) { var d = Math.abs(ct - (h.x + h.fim) / 2); if (d < bd) { bd = d; best = k; } });
+          row[best] = row[best] ? row[best] + ' ' + c.s : c.s; n++;
+        });
+        if (n) out.push(row);
+      });
+    });
+    return achou ? out : null;
   }
   // PDF: reconstrói as linhas [esquerda…, dias…] das grades semanais (a linha do nome pode ficar alguns pontos acima/abaixo da linha de horários)
   function gradePdf(pgs) {
@@ -1010,7 +1060,7 @@
         Object.keys(turnos).forEach(function (ch) { if (!melhor || turnos[ch].n > melhor.n) melhor = turnos[ch]; });
         break;
       }
-      nomes.split(/[;\n]+/).forEach(function (nm) {
+      nomes.split(/\s*(?:;|\n| \/ )\s*/).forEach(function (nm) {
         nm = txt(nm);
         var k = norm(nm);
         if (!nomeFrouxo(nm) || vistos[k]) return;
@@ -1654,7 +1704,9 @@
         bruto: { abas: [{ nome: 'PDF', matriz: [] }], aba: 0, mapa: { cabecalho: -1, colunas: {} }, confianca: 'baixa' } };
     }
     var cands = pdfMatrizes(paginas), melhor = null;
-    var gp = gradePdf(paginas.map(pdfLinhas));
+    var pgsL = paginas.map(pdfLinhas), bp = blocosPdf(pgsL);
+    if (bp) { var ab = abaDe('PDF', bp); if (ab.res.linhas.length >= 1) melhor = ab; }
+    var gp = melhor ? null : gradePdf(pgsL);
     if (gp) { var ag = abaDe('PDF', gp); if (ag.res.linhas.length >= 2) melhor = ag; }
     if (!melhor) cands.forEach(function (c) {
       if (!c.length) return;

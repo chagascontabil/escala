@@ -517,6 +517,8 @@ function receberArquivos(fl, itens) {
 }
 function importarArquivo(file) {
   if (!file) return;
+  // arquivo salvo pelo próprio sistema (simulação .json) solto na área da lista: abre a simulação
+  if (/\.json$/i.test(file.name || '') || file.type === 'application/json') { abrirJson(file); return; }
   if (!E.importar || !E.importar.arquivo) { toast('Leitura de arquivos indisponível.'); return; }
   ui.lendo = true; render(false);
   var p;
