@@ -793,6 +793,7 @@ function render3() {
     '<div id="s3-selo" class="selo-linha"></div>' +
     '<div class="card grade-card"><div class="grade-wrap" id="grade-wrap"><table class="grade" id="grade"></table></div>' +
     '<div class="leg"><span><i class="lg t"></i>Trabalho</span><span><i class="lg f">F</i>Folga</span><span><i class="lg fe"></i>Feriado</span><span><i class="lg tr"></i>Mudou à mão</span></div></div>' +
+    '<div id="s3-reforco"></div>' +
     '<div id="s3-pend"></div>' +
     '<div class="acoes" id="acoes"><button type="button" class="btn pri" data-act="imprimir">Imprimir / PDF</button>' +
     '<button type="button" class="btn" data-act="excel">Excel</button>' +
@@ -887,7 +888,7 @@ function selo3() {
   h += '<div class="nums">' +
     '<div class="num"><small>Horas da equipe/semana</small><b>' + dur(t.atualMin) + ' → ' + dur(t.propostaMin) + '</b><em>' + reduc + '</em></div>' +
     '<div class="num"><small>Valor da hora</small><b>' + (t.aumentoHoraPct > 0 ? '+' : '') + pct(t.aumentoHoraPct) + '</b><em>com o mesmo salário</em></div>' +
-    cartaoMin + '</div>' + reforcoHTML();
+    cartaoMin + '</div>';
   return h;
 }
 
@@ -900,24 +901,42 @@ function reforcoDados() {
   return r && r.faltam > 0 && Array.isArray(r.porGrupo) ? r : null;
 }
 function nomeTurnoId(id) { var n = ''; listaTurnos().forEach(function (t) { if (t.id === id) n = t.nome; }); return n; }
+function rotGrupo(g) { var tn = g.turno ? nomeTurnoId(g.turno) : ''; return g.grupo + (tn ? ' · ' + tn : ''); }
+function custoTxt(v) { return '≈ ' + brl(Math.round(v / 10) * 10).replace(/,00$/, '') + '/mês'; }
 function reforcoHTML() {
   var r = reforcoDados();
   if (!r) return '';
-  var txt = r.porGrupo.filter(function (g) { return g.faltam > 0; }).map(function (g) {
-    var tn = g.turno ? nomeTurnoId(g.turno) : '';
-    return '+' + g.faltam + ' ' + esc(g.grupo) + (tn ? ' (' + esc(tn) + ')' : '');
-  }).join(', ');
-  return '<div class="reforco"><div class="rf-t"><span>Para manter a equipe de hoje em todos os dias: <b>' + txt + '</b></span>' +
-    (r.custoMes > 0 ? '<small>≈ ' + esc(brl(Math.round(r.custoMes / 10) * 10).replace(/,00$/, '')) + '/mês em salários</small>' : '') + '</div>' +
-    '<button type="button" class="link" data-act="rf-info">entenda</button></div>';
+  var gs = r.porGrupo.filter(function (g) { return g.faltam > 0; }), MAXC = 6;
+  var chips = (gs.length > MAXC ? gs.slice(0, MAXC - 1) : gs).map(function (g) {
+    return '<span class="rf-chip">' + esc(rotGrupo(g)) + ' <b>+' + g.faltam + '</b></span>';
+  }).join('');
+  if (gs.length > MAXC) chips += '<button type="button" class="rf-chip rf-mais" data-act="rf-info">+' + (gs.length - MAXC + 1) + ' cargos</button>';
+  return '<div class="reforco"><div class="rf-l1"><span class="rf-rot">Para manter a equipe de hoje em todos os dias</span>' +
+    '<span class="rf-n"><b>+' + plural(r.faltam, 'pessoa', 'pessoas') + '</b>' + (r.custoMes > 0 ? ' · ' + esc(custoTxt(r.custoMes)) : '') + '</span>' +
+    '<button type="button" class="link" data-act="rf-info">entenda</button></div><div class="rf-chips">' + chips + '</div></div>';
 }
 function abrirReforco() {
   var r = reforcoDados(); if (!r) return;
-  var d = $('#dlg');
-  d.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Equipe de hoje, todos os dias</h2>' +
-    '<p>Hoje cada pessoa trabalha 6 dias. Na nova escala, 5. Para ter a mesma quantidade de gente todo dia, faltam ' + plural(r.faltam, 'pessoa', 'pessoas') + '. A alternativa é aceitar menos gente em alguns dias, como a escala abaixo já faz.</p>' +
+  var rd = null;
+  try { rd = M.reforcoDias(sim); } catch (e) { console.error(e); }
+  var gs = r.porGrupo.filter(function (g) { return g.faltam > 0; });
+  var h = '<div class="dlg ref" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="conf-cab"><h2 id="dlg-t">Reforço de equipe</h2><button type="button" class="x" data-act="dlg-nao" aria-label="Fechar">×</button></div><div class="ref-corpo">' +
+    '<p>Hoje cada pessoa trabalha mais dias; na nova escala, no máximo 5. Veja quantas pessoas ficam trabalhando em cada dia:</p>';
+  if (rd) {
+    h += '<h3>Por dia</h3><table class="ref-tab"><thead><tr><th>Dia</th><th>Hoje</th><th>Nova escala</th><th class="com">Com +' + r.faltam + '</th></tr></thead><tbody>' +
+      rd.dias.filter(function (d) { return d.aberto; }).map(function (d) {
+        return '<tr><th>' + DIAS_CURTO[d.dow] + '</th><td>' + d.hoje + '</td><td' + (d.sem < d.hoje ? ' class="baixo"' : '') + '>' + d.sem + '</td><td class="com">' + d.com + '</td></tr>';
+      }).join('') + '</tbody></table><small class="ref-leg">Menor nº de pessoas no dia, ao longo das semanas.</small>';
+  }
+  var th = 0, tp = 0;
+  h += '<h3>Quem contratar</h3><table class="ref-tab"><thead><tr><th>Cargo</th><th>Hoje</th><th>Precisa</th><th class="com">Contratar</th></tr></thead><tbody>' +
+    gs.map(function (g) { th += g.hoje; tp += g.precisa; return '<tr><th>' + esc(rotGrupo(g)) + '</th><td>' + g.hoje + '</td><td>' + g.precisa + '</td><td class="com">+' + g.faltam + '</td></tr>'; }).join('') +
+    '</tbody><tfoot><tr><th>Total</th><td>' + th + '</td><td>' + tp + '</td><td class="com">+' + r.faltam + '</td></tr></tfoot></table>' +
+    (r.custoMes > 0 ? '<small class="ref-leg">' + esc(custoTxt(r.custoMes)) + ' em salários.</small>' : '') +
+    '<p class="ref-nota">Alternativa: manter a equipe e aceitar menos gente em alguns dias, como a escala já faz.</p></div>' +
     '<div class="dlg-ac"><button type="button" class="btn" data-act="dlg-nao">Fechar</button><button type="button" class="btn pri" data-act="rf-sim">Simular com +' + r.faltam + '</button></div></div>';
-  d.hidden = false; ui.dlgFn = null;
+  var d = $('#dlg');
+  d.innerHTML = h; d.hidden = false; ui.dlgFn = null;
 }
 function simularReforco() {
   var r = reforcoDados(); if (!r) return;
@@ -1108,6 +1127,7 @@ function recalc3(o) {
     $('#s3-faixas').innerHTML = faixas3();
     $('#s3-selo').innerHTML = selo3();
     $('#grade').innerHTML = gradeHTML();
+    $('#s3-reforco').innerHTML = reforcoHTML();
     $('#s3-pend').innerHTML = pend3();
   } catch (err) { console.error(err); mostrarRecuperacao(); return; }
   if (ui.painel) { if (o.full) renderPainel(); else painelDin(); }

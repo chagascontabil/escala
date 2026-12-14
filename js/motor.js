@@ -969,6 +969,46 @@
     return { faltam: faltamTot, custoMes: custo, porGrupo: porGrupo };
   }
 
+  /* Pessoas trabalhando por dia da semana: hoje (f.atual), na escala atual (sem) e com o reforço (com).
+     sem/com = MENOR nº de pessoas naquele dia ao longo das semanas (feriado fechado ignorado); 'com' roda gerar() numa cópia. */
+  function reforcoDias(sim) {
+    var r = reforco(sim), n = r.faltam, d, i;
+    function minimos(s) {
+      var cob = resumo(s).cobertura || [], m = [null, null, null, null, null, null, null];
+      for (i = 0; i < cob.length; i++) {
+        if (feriadoFechado(s, i)) continue;
+        d = i % 7;
+        if (m[d] == null || cob[i] < m[d]) m[d] = cob[i];
+      }
+      return m.map(function (v) { return v == null ? 0 : v; });
+    }
+    var sem = minimos(sim), com = sem;
+    if (n > 0 && !(sim.config && sim.config.modo === 'manual')) {
+      var c = JSON.parse(JSON.stringify(sim)), gs = agrupar(c), seq = 0;
+      r.porGrupo.forEach(function (g, gi) {
+        var modelo = gs[gi] && gs[gi].membros[0];
+        if (!modelo || !(g.faltam > 0)) return;
+        for (var k = 0; k < g.faltam; k++) {
+          c.funcionarios.push({
+            id: 'r' + (++seq), nome: 'Reforço ' + seq, cargo: modelo.cargo, grupo: modelo.grupo, turno: modelo.turno || '',
+            salario: g.salarioMedio, mulher: false, menor: false,
+            atual: JSON.parse(JSON.stringify(modelo.atual || [])), base: modelo.base ? JSON.parse(JSON.stringify(modelo.base)) : null,
+            fixos: {}, folgaPref: [], escala: '', travas: {}
+          });
+        }
+      });
+      gerar(c);
+      com = minimos(c);
+    }
+    var dias = [];
+    for (d = 0; d < 7; d++) {
+      var hoje = 0;
+      sim.funcionarios.forEach(function (f) { if (valido((f.atual || [])[d])) hoje++; });
+      dias.push({ dow: d, aberto: !!diaEmp(sim, d).aberto, hoje: hoje, sem: sem[d], com: com[d] });
+    }
+    return { n: n, dias: dias };
+  }
+
   /* ---------- sugestão de 40h ---------- */
 
   function sugestao40(sim) {
@@ -1022,7 +1062,7 @@
     novaSim: novaSim, novoFunc: novoFunc, presets: presets,
     datas: datas, feriado: feriado, limites: limites, minutosTurno: minutosTurno,
     metaSemanal: metaSemanal, semana: semana, turnoDoDia: turnoDoDia, propostaInicial: propostaInicial,
-    reforco: reforco, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
+    reforco: reforco, reforcoDias: reforcoDias, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
     nomeGrupo: nomeGrupo, chaveGrupo: chaveGrupo, feriadoFechado: feriadoFechado, feriadosNoPeriodo: feriadosNoPeriodo
   };
 })();

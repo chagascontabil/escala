@@ -1312,6 +1312,27 @@
     sim.funcionarios.forEach(function (f) { f.atual = [null, null, null, null, null, null, null]; });
     igual(M.reforco(sim).faltam, 0);
   });
+  teste('reforcoDias: loja seg–sáb, 4 vendedores → n=1, hoje=4, com ≥ sem, original intacta', function () {
+    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    M.gerar(sim);
+    var antes = JSON.stringify(sim), r = M.reforcoDias(sim);
+    igual(JSON.stringify(sim), antes);
+    igual(r.n, 1); igual(r.dias.length, 7);
+    var maior = false;
+    r.dias.forEach(function (d, i) {
+      igual(d.dow, i);
+      if (i < 6) { igual(d.aberto, true); igual(d.hoje, 4); verdade(d.com >= d.sem, 'com < sem no dia ' + i); if (d.com > d.sem) maior = true; }
+      else { igual(d.aberto, false); igual(d.hoje, 0); }
+    });
+    verdade(maior, 'com não ficou maior em nenhum dia');
+  });
+  teste('reforcoDias: equipe seg–sex → n=0 e com = sem', function () {
+    var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    M.gerar(sim);
+    var r = M.reforcoDias(sim);
+    igual(r.n, 0);
+    r.dias.forEach(function (d) { igual(d.com, d.sem); });
+  });
   teste('turnos: padrões, limpar saneia e turno inexistente vira vazio', function () {
     var s = M.novaSim(); igual(s.empresa.turnos, []); igual(M.novoFunc({}).turno, '');
     s.empresa.turnos = [{ id: 'T 1!', nome: 'Manhã', dias: diasTurno(5) }, { id: 'x', nome: 'N'.repeat(50), dias: [{ e: 5, s: 1 }] }];
