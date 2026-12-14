@@ -893,35 +893,63 @@ function selo3() {
 }
 
 /* ---- reforço de equipe ---- */
-function reforcoDados() {
+function reforcoBruto() {
   if (typeof M.reforco !== 'function' || manual()) return null;
-  if (ui.reforcoN && sim.funcionarios.length >= ui.reforcoN) return null;   // já simulado
   var r = null;
   try { r = M.reforco(sim); } catch (e) { r = null; }
-  return r && r.faltam > 0 && Array.isArray(r.porGrupo) ? r : null;
+  return r && Array.isArray(r.porGrupo) ? r : null;
+}
+function reforcoDados() {
+  if (ui.reforcoN && sim.funcionarios.length >= ui.reforcoN) return null;   // já simulado
+  var r = reforcoBruto();
+  return r && r.faltam > 0 ? r : null;
+}
+function modoEquipe() { return sim.config.reforco !== 'cargo'; }
+function reforcoModo(modo) {
+  var ant = sim.config.reforco, r = null;
+  sim.config.reforco = modo;
+  try { r = reforcoBruto(); } finally { sim.config.reforco = ant; }
+  return r;
+}
+function rfSeg() {
+  return '<div class="rf-modo"><small>Quem cobre a folga?</small><div class="seg peq" role="group" aria-label="Quem cobre a folga">' +
+    '<button type="button" data-act="rf-modo" data-v="equipe" aria-pressed="' + modoEquipe() + '">Qualquer colega</button>' +
+    '<button type="button" data-act="rf-modo" data-v="cargo" aria-pressed="' + !modoEquipe() + '">Só o mesmo cargo</button></div></div>';
 }
 function nomeTurnoId(id) { var n = ''; listaTurnos().forEach(function (t) { if (t.id === id) n = t.nome; }); return n; }
-function rotGrupo(g) { var tn = g.turno ? nomeTurnoId(g.turno) : ''; return g.grupo + (tn ? ' · ' + tn : ''); }
+function rotGrupo(g, chip) {
+  var tn = g.turno ? nomeTurnoId(g.turno) : '';
+  if (modoEquipe()) return chip && tn ? tn : 'Qualquer cargo' + (tn ? ' · ' + tn : '');
+  return g.grupo + (tn ? ' · ' + tn : '');
+}
 function custoTxt(v) { return '≈ ' + brl(Math.round(v / 10) * 10).replace(/,00$/, '') + '/mês'; }
 function reforcoHTML() {
-  var r = reforcoDados();
+  if (ui.reforcoN && sim.funcionarios.length >= ui.reforcoN) return '';
+  var r = reforcoBruto();
   if (!r) return '';
+  var o = reforcoModo(modoEquipe() ? 'cargo' : 'equipe');
+  if (r.faltam <= 0 && !(o && o.faltam > 0)) return '';
+  var h = '<div class="reforco"><div class="rf-l1"><span class="rf-rot">Para manter a equipe de hoje em todos os dias</span>' + rfSeg() + '</div>';
+  if (r.faltam <= 0) {
+    return h + '<div class="rf-l2"><span class="rf-n"><b>Equipe suficiente</b></span><button type="button" class="link" data-act="rf-info">entenda</button></div></div>';
+  }
   var gs = r.porGrupo.filter(function (g) { return g.faltam > 0; }), MAXC = 6;
   var chips = (gs.length > MAXC ? gs.slice(0, MAXC - 1) : gs).map(function (g) {
-    return '<span class="rf-chip">' + esc(rotGrupo(g)) + ' <b>+' + g.faltam + '</b></span>';
+    return '<span class="rf-chip">' + esc(rotGrupo(g, true)) + ' <b>+' + g.faltam + '</b></span>';
   }).join('');
   if (gs.length > MAXC) chips += '<button type="button" class="rf-chip rf-mais" data-act="rf-info">+' + (gs.length - MAXC + 1) + ' cargos</button>';
-  return '<div class="reforco"><div class="rf-l1"><span class="rf-rot">Para manter a equipe de hoje em todos os dias</span>' +
-    '<span class="rf-n"><b>+' + plural(r.faltam, 'pessoa', 'pessoas') + '</b>' + (r.custoMes > 0 ? ' · ' + esc(custoTxt(r.custoMes)) : '') + '</span>' +
+  return h + '<div class="rf-l2"><span class="rf-n"><b>+' + plural(r.faltam, 'pessoa', 'pessoas') + '</b>' + (r.custoMes > 0 ? ' · ' + esc(custoTxt(r.custoMes)) : '') + '</span>' +
     '<button type="button" class="link" data-act="rf-info">entenda</button></div><div class="rf-chips">' + chips + '</div></div>';
 }
 function abrirReforco() {
-  var r = reforcoDados(); if (!r) return;
+  var r = reforcoBruto(); if (!r) return;
   var rd = null;
-  try { rd = M.reforcoDias(sim); } catch (e) { console.error(e); }
+  if (r.faltam > 0) { try { rd = M.reforcoDias(sim); } catch (e) { console.error(e); } }
   var gs = r.porGrupo.filter(function (g) { return g.faltam > 0; });
   var h = '<div class="dlg ref" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="conf-cab"><h2 id="dlg-t">Reforço de equipe</h2><button type="button" class="x" data-act="dlg-nao" aria-label="Fechar">×</button></div><div class="ref-corpo">' +
-    '<p>Hoje cada pessoa trabalha mais dias; na nova escala, no máximo 5. Veja quantas pessoas ficam trabalhando em cada dia:</p>';
+    '<p>Hoje cada pessoa trabalha mais dias; na nova escala, no máximo 5. Veja quantas pessoas ficam trabalhando em cada dia:</p>' + rfSeg();
+  if (r.faltam <= 0) h += '<p class="ref-nota">Nenhuma contratação necessária.</p></div><div class="dlg-ac"><button type="button" class="btn pri" data-act="dlg-nao">Fechar</button></div></div>';
+  else {
   if (rd) {
     h += '<h3>Por dia</h3><table class="ref-tab"><thead><tr><th>Dia</th><th>Hoje</th><th>Nova escala</th><th class="com">Com +' + r.faltam + '</th></tr></thead><tbody>' +
       rd.dias.filter(function (d) { return d.aberto; }).map(function (d) {
@@ -933,8 +961,9 @@ function abrirReforco() {
     gs.map(function (g) { th += g.hoje; tp += g.precisa; return '<tr><th>' + esc(rotGrupo(g)) + '</th><td>' + g.hoje + '</td><td>' + g.precisa + '</td><td class="com">+' + g.faltam + '</td></tr>'; }).join('') +
     '</tbody><tfoot><tr><th>Total</th><td>' + th + '</td><td>' + tp + '</td><td class="com">+' + r.faltam + '</td></tr></tfoot></table>' +
     (r.custoMes > 0 ? '<small class="ref-leg">' + esc(custoTxt(r.custoMes)) + ' em salários.</small>' : '') +
-    '<p class="ref-nota">Alternativa: manter a equipe e aceitar menos gente em alguns dias, como a escala já faz.</p></div>' +
+    '<p class="ref-nota">Alternativa: manter a equipe e aceitar menos gente em alguns dias, como a escala já faz.' + '</p></div>' +
     '<div class="dlg-ac"><button type="button" class="btn" data-act="dlg-nao">Fechar</button><button type="button" class="btn pri" data-act="rf-sim">Simular com +' + r.faltam + '</button></div></div>';
+  }
   var d = $('#dlg');
   d.innerHTML = h; d.hidden = false; ui.dlgFn = null;
 }
@@ -942,20 +971,17 @@ function simularReforco() {
   var r = reforcoDados(); if (!r) return;
   fecharDlg();
   var antes = clone(sim), antesExt = clone(ext), n = 0;
-  r.porGrupo.forEach(function (g) {
+  var md = M.reforcoModelos ? M.reforcoModelos(sim) : [], cont = {};
+  r.porGrupo.forEach(function (g, gi) {
     if (!(g.faltam > 0)) return;
-    var chave = String(g.grupo || '').trim().toLowerCase(), modelo = null;
-    sim.funcionarios.forEach(function (f) {
-      var nome = (String(f.grupo || '').trim() || String(f.cargo || '').trim() || 'Equipe').toLowerCase();
-      if (!modelo && nome === chave && (f.turno || '') === (g.turno || '')) modelo = f;
-    });
-    if (!modelo) return;
-    for (var k = 1; k <= g.faltam && sim.funcionarios.length < LIM.funcionarios; k++) {
-      var nf = criarFunc({ nome: 'Novo ' + (modelo.cargo || g.grupo) + ' ' + k, cargo: modelo.cargo, grupo: modelo.grupo, salario: Math.round(g.salarioMedio * 100) / 100 });
+    (md[gi] || []).forEach(function (modelo) {
+      if (sim.funcionarios.length >= LIM.funcionarios) return;
+      var cg = modelo.cargo || g.grupo; cont[cg] = (cont[cg] || 0) + 1;
+      var nf = criarFunc({ nome: 'Novo ' + cg + ' ' + cont[cg], cargo: modelo.cargo, grupo: modelo.grupo, salario: Math.round(g.salarioMedio * 100) / 100 });
       nf.turno = modelo.turno || ''; nf.atual = clone(modelo.atual); nf.base = clone(modelo.base);
       if (modelo._gManual) nf._gManual = true;
       sim.funcionarios.push(nf); n++;
-    }
+    });
   });
   if (!n) return;
   ext.sujo = true; ui.reforcoN = sim.funcionarios.length;
@@ -1747,6 +1773,9 @@ function onClick(ev) {
     case 'm-dominio': fecharMenu(); seguro(function () { return E.exportar.dominio(sim); }, 'Não foi possível gerar a planilha.'); break;
     case 'rf-info': abrirReforco(); break;
     case 'rf-sim': simularReforco(); break;
+    case 'rf-modo':
+      if (v === 'cargo' || v === 'equipe') { sim.config.reforco = v; ui.reforcoN = 0; recalc3({}); var dr = $('#dlg .dlg.ref'); if (dr && !$('#dlg').hidden) abrirReforco(); agendarSalvar(); }
+      break;
     case 'desfazer': if (ui.desfazer) { var df = ui.desfazer; ui.desfazer = null; $('#toast').hidden = true; df(); } break;
     case 'excel': toast('Gerando Excel…', 2000); seguro(function () { return E.exportar.excel(sim); }, 'Não foi possível gerar o Excel.'); break;
 

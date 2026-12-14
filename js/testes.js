@@ -348,7 +348,7 @@
   /* ---------- extras ---------- */
   teste('novaSim e novoFunc: padrões', function () {
     var s = M.novaSim();
-    igual(s.config, { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: false, ajuste: 'saida', folgasMedia: false });
+    igual(s.config, { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: false, ajuste: 'saida', folgasMedia: false, reforco: 'equipe' });
     igual(s.empresa.funcionamento.map(function (d) { return d.aberto; }), [true, true, true, true, true, true, false]);
     igual(s.empresa.funcionamento[5], { aberto: true, abre: 480, fecha: 720 });
     var f1 = M.novoFunc(), f2 = M.novoFunc({ nome: 'Ana' });
@@ -1302,18 +1302,21 @@
 
   teste('reforço: loja seg–sáb, 4 vendedores hoje 6 dias → 24 ÷ 5 = 4,8 → precisa 5, falta 1', function () {
     var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    sim.config.reforco = 'cargo';
     var r = M.reforco(sim);
     igual(r.porGrupo.length, 1); igual(r.porGrupo[0].hoje, 4); igual(r.porGrupo[0].precisa, 5);
     igual(r.faltam, 1); igual(r.custoMes, 2000);
   });
   teste('reforço: equipe seg–sex 5 dias → faltam 0; atual vazia → faltam 0', function () {
     var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    sim.config.reforco = 'cargo';
     igual(M.reforco(sim).faltam, 0);
     sim.funcionarios.forEach(function (f) { f.atual = [null, null, null, null, null, null, null]; });
     igual(M.reforco(sim).faltam, 0);
   });
   teste('reforcoDias: loja seg–sáb, 4 vendedores → n=1, hoje=4, com ≥ sem, original intacta', function () {
     var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: [1, 2, 3, 4].map(function () { return { grupo: 'Vendas', salario: 2000, atual: diasTurno(6) }; }) });
+    sim.config.reforco = 'cargo';
     M.gerar(sim);
     var antes = JSON.stringify(sim), r = M.reforcoDias(sim);
     igual(JSON.stringify(sim), antes);
@@ -1328,10 +1331,28 @@
   });
   teste('reforcoDias: equipe seg–sex → n=0 e com = sem', function () {
     var sim = mk({ uteis: [480, 1080], funcs: [1, 2, 3].map(function () { return { grupo: 'A', atual: diasTurno(5) }; }) });
+    sim.config.reforco = 'cargo';
     M.gerar(sim);
     var r = M.reforcoDias(sim);
     igual(r.n, 0);
     r.dias.forEach(function (d) { igual(d.com, d.sem); });
+  });
+  teste('reforço por equipe: 12 cargos de 1 pessoa → cargo +12; equipe precisa 15, falta 3', function () {
+    var funcs = []; for (var i = 0; i < 12; i++) funcs.push({ cargo: 'C' + i, grupo: 'C' + i, salario: 2000, atual: diasTurno(6) });
+    var sim = mk({ uteis: [480, 1080], sab: [480, 1080], funcs: funcs });
+    M.gerar(sim);
+    igual(sim.config.reforco, 'equipe'); sim.config.reforco = 'cargo'; igual(M.reforco(sim).faltam, 12);
+    sim.config.reforco = 'equipe';
+    var r = M.reforco(sim);
+    igual(r.porGrupo.length, 1); igual(r.porGrupo[0].grupo, 'Equipe'); igual(r.porGrupo[0].hoje, 12); igual(r.porGrupo[0].precisa, 15); igual(r.faltam, 3);
+    var md = M.reforcoModelos(sim)[0]; igual(md.length, 3); igual(md[0].cargo === md[1].cargo, false);
+    var antes = JSON.stringify(sim), rd = M.reforcoDias(sim);
+    igual(JSON.stringify(sim), antes); igual(rd.n, 3);
+    rd.dias.forEach(function (d) { if (d.aberto) verdade(d.com >= d.sem, 'com < sem no dia ' + d.dow); });
+    var l = Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))); igual(l.config.reforco, 'equipe');
+    sim.config.reforco = 'xyz'; igual(Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))).config.reforco, 'equipe');
+    sim.config.reforco = 'cargo'; igual(Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))).config.reforco, 'cargo');
+    delete sim.config.reforco; igual(Escala.seguranca.limpar(JSON.parse(JSON.stringify(sim))).config.reforco, 'equipe');
   });
   teste('turnos: padrões, limpar saneia e turno inexistente vira vazio', function () {
     var s = M.novaSim(); igual(s.empresa.turnos, []); igual(M.novoFunc({}).turno, '');

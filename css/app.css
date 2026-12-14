@@ -803,8 +803,10 @@ button.selo-av { border: 0; min-height: 40px; cursor: pointer; }
 @media (max-width: 720px) { .so-desk { display: none; } .so-cel { display: block; } }
 
 .reforco { margin-top: 12px; padding: 10px 14px; background: var(--fundo); border: 1.5px dashed var(--linha); border-radius: 12px; font-size: 13px; color: var(--petroleo); display: flex; flex-direction: column; gap: 8px; }
-.rf-l1 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
-.rf-rot { flex: 1 1 100%; font-size: 12px; }
+.rf-l1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.rf-l1 .rf-modo small { display: none; }
+.rf-l2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rf-rot { flex: 1 1 220px; font-size: 12px; }
 .rf-n { flex: 1 1 auto; color: var(--marinho); font-size: 14px; }
 .rf-n b { font-size: 16px; color: var(--royal); }
 .reforco .link { flex: none; }
@@ -825,3 +827,6 @@ button.rf-chip { cursor: pointer; font-weight: 600; }
 .ref-leg { color: var(--petroleo); font-size: 12px; }
 .ref-nota { font-size: 13px; }
 .dlg.ref .dlg-ac { margin-top: 0; }
+.rf-modo { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.rf-modo small { color: var(--petroleo); font-size: 12px; font-weight: 600; }
+.rf-modo .seg button { min-height: 40px; font-size: 12px; padding: 0 10px; }

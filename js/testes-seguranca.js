@@ -105,14 +105,14 @@
       verdade(r2 && r2.funcionarios.length === (v && typeof v === 'object' && !Array.isArray(v) ? 2 : 1), 'campos com ' + mostra(v));
       var g = r2.funcionarios[0];
       igual(g.atual.length, 7); igual(g.base, { e: 480, si: 720, ri: 840 }); igual(g.mulher, v === true);
-      igual(r2.config, { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: v === true, ajuste: 'saida', folgasMedia: false, modo: 'auto' });
+      igual(r2.config, { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: v === true, ajuste: 'saida', folgasMedia: false, reforco: 'equipe', modo: 'auto' });
       igual(r2.empresa.ramo, 'comercio'); igual(r2.empresa.pico, []);
     });
   });
   teste('limpar: faixas de config e empresa', function () {
     var r = S.limpar({ config: { horas: 41, inicio: '2026-12-17', semanas: 99, folgas: 'fixa', acordoColetivo: true, ajuste: 'entrada', modo: 'manual' },
       empresa: { ramo: 'saude', cnpj: '12.345.678/0001-90 <x>', pico: [1, 1, 9, 6, 'a', -1] } });
-    igual(r.config, { horas: 42, inicio: '2026-12-14', semanas: 8, folgas: 'fixa', acordoColetivo: true, ajuste: 'entrada', folgasMedia: false, modo: 'manual' });
+    igual(r.config, { horas: 42, inicio: '2026-12-14', semanas: 8, folgas: 'fixa', acordoColetivo: true, ajuste: 'entrada', folgasMedia: false, reforco: 'equipe', modo: 'manual' });
     igual(r.empresa.cnpj, '12.345.678/0001-90'); igual(r.empresa.pico, [1, 6]); igual(r.empresa.ramo, 'saude');
     igual(S.limpar({ config: { semanas: 1, inicio: '2026-02-30', horas: 40 } }).config.inicio, '2026-12-14', 'data inexistente');
     igual(S.limpar({ config: { inicio: '2019-01-07' } }).config.inicio, '2026-12-14', 'ano fora');

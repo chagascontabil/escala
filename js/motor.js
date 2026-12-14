@@ -148,7 +148,7 @@
     return {
       versao: 1,
       empresa: { nome: '', cnpj: '', ramo: 'comercio', feriados: 'fecha', funcionamento: fun, pico: [], minimo: [null, null, null, null, null, null, null], turnos: [] },
-      config: { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: false, ajuste: 'saida', folgasMedia: false },
+      config: { horas: 42, inicio: '2026-12-14', semanas: 4, folgas: 'rodizio', acordoColetivo: false, ajuste: 'saida', folgasMedia: false, reforco: 'equipe' },
       funcionarios: []
     };
   }
@@ -390,6 +390,18 @@
       var tn = nomeTurno(sim, f);
       var k = chaveGrupo(f) + '\u0001' + (tn ? f.turno : '');
       if (!mapa[k]) { mapa[k] = { nome: nomeGrupo(f), turno: tn ? f.turno : '', turnoNome: tn, rotulo: nomeGrupo(f) + (tn ? ' (' + tn + ')' : ''), membros: [] }; ordem.push(k); }
+      mapa[k].membros.push(f);
+    });
+    return ordem.map(function (k) { return mapa[k]; });
+  }
+
+  // Grupos do reforço: 'cargo' = como em agrupar(); 'equipe' (padrão, também quando ausente) = só por turno (todos os cargos juntos).
+  function agruparReforco(sim) {
+    if (sim.config && sim.config.reforco === 'cargo') return agrupar(sim);
+    var mapa = {}, ordem = [];
+    sim.funcionarios.forEach(function (f) {
+      var tn = nomeTurno(sim, f), k = tn ? f.turno : '';
+      if (!mapa[k]) { mapa[k] = { nome: 'Equipe', turno: k, turnoNome: tn, membros: [] }; ordem.push(k); }
       mapa[k].membros.push(f);
     });
     return ordem.map(function (k) { return mapa[k]; });
@@ -946,7 +958,7 @@
     var diasTrab = 7 - Math.max(2, fechados);
     var semanal = limites(sim).semanal;
     var faltamTot = 0, custo = 0;
-    var porGrupo = agrupar(sim).map(function (g) {
+    var porGrupo = agruparReforco(sim).map(function (g) {
       var dp = 0, minHoje = 0, ss = 0, ns = 0;
       g.membros.forEach(function (f) {
         for (var k = 0; k < 7; k++) {
@@ -969,6 +981,22 @@
     return { faltam: faltamTot, custoMes: custo, porGrupo: porGrupo };
   }
 
+  /* Para cada item de reforco(sim).porGrupo, a lista (tamanho 'faltam') de funcionários-modelo a clonar.
+     Modo 'cargo': o 1º membro do grupo. Modo 'equipe': rodízio pelos cargos do turno, dos que têm MENOS pessoas para os que têm mais. */
+  function reforcoModelos(sim) {
+    var r = reforco(sim), gs = agruparReforco(sim);
+    return r.porGrupo.map(function (g, gi) {
+      var mb = gs[gi] ? gs[gi].membros : [], out = [], k;
+      if (!mb.length) return out;
+      if (sim.config && sim.config.reforco === 'cargo') { for (k = 0; k < g.faltam; k++) out.push(mb[0]); return out; }
+      var cs = {}, ordem = [];
+      mb.forEach(function (f) { var c = chaveGrupo(f); if (!cs[c]) { cs[c] = []; ordem.push(c); } cs[c].push(f); });
+      ordem = ordem.map(function (c, i) { return { c: c, i: i }; }).sort(function (a, b) { return cs[a.c].length - cs[b.c].length || a.i - b.i; }).map(function (x) { return x.c; });
+      for (k = 0; k < g.faltam; k++) out.push(cs[ordem[k % ordem.length]][0]);
+      return out;
+    });
+  }
+
   /* Pessoas trabalhando por dia da semana: hoje (f.atual), na escala atual (sem) e com o reforço (com).
      sem/com = MENOR nº de pessoas naquele dia ao longo das semanas (feriado fechado ignorado); 'com' roda gerar() numa cópia. */
   function reforcoDias(sim) {
@@ -984,11 +1012,11 @@
     }
     var sem = minimos(sim), com = sem;
     if (n > 0 && !(sim.config && sim.config.modo === 'manual')) {
-      var c = JSON.parse(JSON.stringify(sim)), gs = agrupar(c), seq = 0;
+      var c = JSON.parse(JSON.stringify(sim)), md = reforcoModelos(c), seq = 0;
       r.porGrupo.forEach(function (g, gi) {
-        var modelo = gs[gi] && gs[gi].membros[0];
-        if (!modelo || !(g.faltam > 0)) return;
-        for (var k = 0; k < g.faltam; k++) {
+        if (!(g.faltam > 0)) return;
+        for (var k = 0; k < md[gi].length; k++) {
+          var modelo = md[gi][k];
           c.funcionarios.push({
             id: 'r' + (++seq), nome: 'Reforço ' + seq, cargo: modelo.cargo, grupo: modelo.grupo, turno: modelo.turno || '',
             salario: g.salarioMedio, mulher: false, menor: false,
@@ -1062,7 +1090,7 @@
     novaSim: novaSim, novoFunc: novoFunc, presets: presets,
     datas: datas, feriado: feriado, limites: limites, minutosTurno: minutosTurno,
     metaSemanal: metaSemanal, semana: semana, turnoDoDia: turnoDoDia, propostaInicial: propostaInicial,
-    reforco: reforco, reforcoDias: reforcoDias, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
+    reforco: reforco, reforcoDias: reforcoDias, reforcoModelos: reforcoModelos, gerar: gerar, validar: validar, resumo: resumo, sugestao40: sugestao40, ajuste: ajuste, diasCurtos: diasCurtos, minimoDia: minimoDia,
     nomeGrupo: nomeGrupo, chaveGrupo: chaveGrupo, feriadoFechado: feriadoFechado, feriadosNoPeriodo: feriadosNoPeriodo
   };
 })();

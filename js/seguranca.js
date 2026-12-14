@@ -241,6 +241,7 @@
         acordoColetivo: ler(cfg, 'acordoColetivo') === true,
         ajuste: AJUSTES.indexOf(ajuste) >= 0 ? ajuste : 'saida',
         folgasMedia: ler(cfg, 'folgasMedia') === true,
+        reforco: ler(cfg, 'reforco') === 'cargo' ? 'cargo' : 'equipe',
         modo: modo === 'manual' ? 'manual' : 'auto'
       },
       funcionarios: lista
