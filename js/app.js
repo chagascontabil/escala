@@ -516,8 +516,9 @@ function render1() {
     var temH = histLer().length > 0;
     return '<section class="estreito ini" data-drop><h1 class="tit">Quem trabalha na empresa?</h1><div class="ini-col">' +
       '<button type="button" class="ini-pri" data-act="add">' + IC.pessoa + '<span><b>Digitar a equipe</b><small>Nome, cargo e salário. Leva poucos minutos.</small></span></button>' +
-      '<button type="button" class="ini-sec" data-act="modelo">' + IC.baixar + '<span><b>Baixar modelo de planilha</b><small>Preencha no Excel e anexe depois.</small></span></button>' +
-      '<button type="button" class="anexo" id="drop" data-act="importar">' + IC.clipe + '<span><b>Anexar lista pronta</b><small>Excel, CSV, PDF ou Word</small></span></button>' +
+      '<small class="ini-rot">Prefere usar planilha?</small><div class="ini-par">' +
+      '<button type="button" class="ini-sec" data-act="modelo">' + IC.baixar + '<span><b>Baixar modelo</b><small>Planilha para preencher</small></span></button>' +
+      '<button type="button" class="ini-sec ini-anexo" id="drop" data-act="importar">' + IC.clipe + '<span><b>Anexar lista</b><small>Excel, CSV, PDF ou Word</small></span></button></div>' +
       '<button type="button" class="link ini-ex" data-act="exemplo">Ver exemplo</button>' +
       '<em class="priv">' + IC.cadeado + 'Seus dados ficam só neste aparelho.</em></div>' +
       (temH ? '<div class="card hist-card"><div class="hist-cab"><h2>Continuar</h2></div>' + histListaHTML() + '</div>' : '') + '</section>';

@@ -905,3 +905,10 @@ button.rf-chip { cursor: pointer; font-weight: 600; }
 /* pergunta Sim/Não dentro de cartão (acordo de compensação) */
 .bloco-perg .perg { padding: 0; margin-top: 0; }
 .bloco-perg .sub { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(72, 119, 139, .22); }
+
+/* tela inicial: modelo e anexar formam um par de mesmo peso */
+.ini-rot { margin: 6px 2px -4px; font-size: 12px; font-weight: 600; color: var(--petroleo); }
+.ini-par { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ini-par .ini-sec { padding: 10px 14px; gap: 10px; min-height: 64px; }
+[data-drop].sobre .ini-anexo { background: var(--menta); }
+@media (max-width: 420px) { .ini-par { gap: 8px; } .ini-par .ini-sec { padding: 10px; gap: 8px; } .ini-par .ini-sec b { font-size: 14px; } }
