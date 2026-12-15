@@ -138,9 +138,9 @@ function histEscrever() {
     l.pop();   // sem espaço: descarta a mais antiga e tenta de novo
   }
 }
-function histGuardar() {
+function histGuardar(forcar) {
   try {
-    if (ui.semHist || !ext.gerou || !sim.funcionarios.some(temNome)) return;
+    if (ui.semHist || (!ext.gerou && !forcar) || !sim.funcionarios.some(temNome)) return;
     var l = histLer(), id = histChave(sim), antigo = ui.histId;
     if (antigo && antigo !== id) l = hist.lista = l.filter(function (h) { return h.id !== antigo; });
     ui.histId = id;
@@ -404,6 +404,7 @@ function renderInterno(manterScroll) {
   if (ext.passo === 3) recalc3({ topo: true, full: true });
   else renderPainel();
   tabTotais();
+  acoesBase();
   if (ext.passo === 3) setTimeout(iniciarDicas, 600);
   if (manterScroll !== false) window.scrollTo(0, y);
   agendarSalvar();
@@ -413,31 +414,128 @@ function renderInterno(manterScroll) {
 function toque() { try { return window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } }
 var ICONE_UP = '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
 
+var IC = {
+  mais: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  pessoa: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M19 7v6M16 10h6"/></svg>',
+  baixar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  clipe: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8-8"/></svg>',
+  lixo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
+  cadeado: '<svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="6" width="9" height="7" rx="1.5"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"/></svg>'
+};
+/* ---- ajuda "?" (um só componente; todos os textos aqui) ---- */
+var AJUDA = {
+  acordo: function () {
+    var c = sim.config, lim = c.horas === 42 && E.leis && E.leis.transicao && E.leis.transicao.semAcordo === 'liminar';
+    return { t: 'Acordo de compensação de horas', l: [
+      'É um combinado por escrito para trabalhar um pouco mais em alguns dias e menos em outros, sem hora extra. Pode ser feito com cada funcionário ou com o sindicato.',
+      'Sim: o sistema pode usar dias de até 10h para fechar a semana (ex.: 4 dias de 9h + sábado de 4h).',
+      'Não: nenhum dia passa de 8h' + (lim ? ' (8h24 nas 42h, por decisão provisória do STF)' : '') + '.',
+      'Não vale para atividade insalubre nem para menor de 18.'] };
+  },
+  folgasmedia: function () { return { t: 'Compensar folgas', l: [
+    'Só vale se a convenção ou o acordo coletivo da categoria permitir.',
+    'Sim: uma semana pode ter 1 folga, desde que o mês feche com a média de 2 por semana e ninguém trabalhe mais de 6 dias seguidos.'] }; },
+  feriados: function () { return { t: 'Abre nos feriados?', l: [
+    'Fecha: ninguém trabalha e o dia não conta como folga da semana.',
+    'Abre: quem trabalhar recebe em dobro ou ganha outro dia de folga. No comércio, só com autorização na convenção coletiva.'] }; },
+  horas: function () { return { t: '42h ou 40h', l: [
+    '42h: limite da lei de 16/12/2026 a 15/12/2027.',
+    '40h: obrigatório a partir de 16/12/2027; a empresa pode adotar antes.'] }; },
+  folgas: function () { return { t: 'Folgas', l: [
+    'Rodízio: as folgas mudam de uma semana para outra, e o sistema reveza entre a equipe.',
+    'Fixas: cada pessoa folga sempre nos mesmos dias da semana.'] }; },
+  pico: function () { return { t: 'Dias de maior movimento', l: [
+    'Marque os dias em que a empresa vende ou atende mais.',
+    'O sistema evita dar folga a muita gente nesses dias.'] }; },
+  minimo: function () { return { t: 'Quantas pessoas no dia curto?', l: [
+    'É o mínimo de gente que precisa trabalhar nesse dia.',
+    'Quanto menos gente no dia, mais pessoas folgam nele e mais horas sobram para os outros dias.'] }; },
+  turnos: function () { return { t: 'Turnos diferentes', l: [
+    'Use quando a equipe não entra e sai no mesmo horário (ex.: Manhã e Tarde).',
+    'Cada turno tem seu horário, e as folgas são divididas dentro de cada turno para não faltar gente.'] }; },
+  cobre: function () { return { t: 'Quem cobre a folga?', l: [
+    'Qualquer colega: a conta de reforço considera a equipe toda.',
+    'Só o mesmo cargo: cada cargo precisa ter gente suficiente para cobrir os seus.'] }; },
+  modo: function () { return { t: 'Automática ou Manual', l: [
+    'Automática: o sistema monta as folgas e os horários.',
+    'Manual: você monta tudo; o sistema só confere a lei e faz as contas.'] }; }
+};
+function ajudaBtn(k) {
+  return '<button type="button" class="aj-q" data-act="ajuda" data-v="' + k + '" aria-label="O que é isso?"><span aria-hidden="true">?</span></button>';
+}
+function abrirAjuda(k) {
+  var f = AJUDA[k]; if (!f) return;
+  var o = f(), d = $('#dlg');
+  d.innerHTML = '<div class="dlg ajuda" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">' + esc(o.t) + '</h2>' +
+    o.l.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') +
+    '<div class="dlg-ac"><button type="button" class="btn pri" data-act="dlg-nao">Entendi</button></div></div>';
+  d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
+  var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
+}
+function parNS(act, on, extra) {
+  return '<div class="seg peq" role="group" aria-label="' + esc(extra) + '"><button type="button" data-act="' + act + '" data-v="nao" aria-pressed="' + !on + '">Não</button><button type="button" data-act="' + act + '" data-v="sim" aria-pressed="' + !!on + '">Sim</button></div>';
+}
+function perguntaNS(rot, ajk, act, on) {
+  return '<div class="perg"><span class="perg-t">' + esc(rot) + ajudaBtn(ajk) + '</span>' + parNS(act, on, rot) + '</div>';
+}
+/* lista colada: 'nome', 'nome<TAB>cargo<TAB>salário', uma pessoa por linha */
+function salarioTexto(t) {
+  var s = String(t || '').replace(/[^\d,.]/g, '');
+  if (!s) return 0;
+  if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  var n = parseFloat(s);
+  return isFinite(n) ? Math.max(0, Math.min(LIM.salarioMax, n)) : 0;
+}
+function colarPessoas(texto, linAtual) {
+  var ls = String(texto || '').split(/\r?\n/).map(function (x) { return x.replace(/\s+$/, ''); }).filter(function (x) { return x.trim(); });
+  if (!ls.length) return;
+  var novos = [], f, cap;
+  ls.forEach(function (x) {
+    var c = x.split('\t');
+    var nome = T(c[0], LIM.nome); if (!nome) return;
+    novos.push({ nome: nome, cargo: T(c[1] || '', LIM.texto), salario: salarioTexto(c[2]) });
+  });
+  if (!novos.length) return;
+  var atual = linAtual ? byId(linAtual.dataset.id) : null;
+  if (atual && !atual.nome) { var p = novos.shift(); atual.nome = p.nome; if (p.cargo) atual.cargo = p.cargo; if (p.salario) atual.salario = p.salario; }
+  cap = Math.max(0, LIM.funcionarios - sim.funcionarios.length);
+  if (novos.length > cap) { toast('Máximo de ' + LIM.funcionarios + ' pessoas.'); novos = novos.slice(0, cap); }
+  novos.forEach(function (p) { sim.funcionarios.push(criarFunc({ nome: p.nome, cargo: p.cargo, salario: p.salario })); });
+  var lp = S.limpar(sim); if (lp) sim = lp;
+  ext.sujo = true; render(true);
+}
+
 function render1() {
   var fs = sim.funcionarios;
   if (ui.lendo) {
     return '<section class="estreito"><div class="card centro"><div class="spin" aria-hidden="true"></div><strong>Lendo…</strong></div></section>';
   }
   if (!fs.length) {
-    var temH = !ui.histOculto && histLer().length > 0;
-    return '<section class="estreito"><h1 class="tit">Equipe</h1>' +
-      (temH ? '<div class="card hist-card"><div class="hist-cab"><h2>Continuar</h2><button type="button" class="link" data-act="hist-nova">Nova simulação</button></div>' + histListaHTML() + '</div>' : '') +
-      '<div class="drop" id="drop" data-drop role="button" tabindex="0" aria-label="Escolher a lista de funcionários">' + ICONE_UP +
-      '<strong>' + (toque() ? 'Toque para escolher a lista de funcionários' : 'Clique ou solte aqui a lista de funcionários') + '</strong><span>Excel, CSV ou PDF</span><em class="priv"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="6" width="9" height="7" rx="1.5"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"/></svg>Seus dados ficam só neste aparelho.</em></div>' +
-      '<p class="sem-rel">Não tem a lista? Monte à mão ou baixe o modelo.</p>' +
-      '<div class="acoes-sec"><button type="button" class="btn mini" data-act="add">Montar à mão</button>' +
-      '<button type="button" class="btn mini" data-act="modelo">Baixar modelo</button>' +
-      '<button type="button" class="link" data-act="exemplo">Ver exemplo</button></div></section>';
+    var temH = histLer().length > 0;
+    return '<section class="estreito ini" data-drop><h1 class="tit">Quem trabalha na empresa?</h1><div class="ini-col">' +
+      '<button type="button" class="ini-pri" data-act="add">' + IC.pessoa + '<span><b>Digitar a equipe</b><small>Nome, cargo e salário. Leva poucos minutos.</small></span></button>' +
+      '<button type="button" class="ini-sec" data-act="modelo">' + IC.baixar + '<span><b>Baixar modelo de planilha</b><small>Preencha no Excel e anexe depois.</small></span></button>' +
+      '<button type="button" class="anexo" id="drop" data-act="importar">' + IC.clipe + '<span><b>Anexar lista pronta</b><small>Excel, CSV, PDF ou Word</small></span></button>' +
+      '<button type="button" class="link ini-ex" data-act="exemplo">Ver exemplo</button>' +
+      '<em class="priv">' + IC.cadeado + 'Seus dados ficam só neste aparelho.</em></div>' +
+      (temH ? '<div class="card hist-card"><div class="hist-cab"><h2>Continuar</h2></div>' + histListaHTML() + '</div>' : '') + '</section>';
   }
   var h = '<section class="estreito"><div class="lista-topo"><h1 class="tit">Equipe</h1><span class="cont" id="cont">' + contador() + '</span></div>' +
-    '<div class="links-linha"><button type="button" class="link" data-act="importar">Importar mais</button>' +
-    (ui.ultimo && ui.ultimo.bruto ? '<button type="button" class="link" data-act="conf-abrir">Colunas erradas? Ajustar</button>' : '') +
-    '<button type="button" class="link" data-act="modelo">Baixar modelo</button></div>' +
+    '<div class="links-linha"><button type="button" class="btn mini" data-act="importar">' + IC.clipe + ' Anexar lista</button>' +
+    '<button type="button" class="btn mini" data-act="modelo">' + IC.baixar + ' Baixar modelo</button>' +
+    (ui.ultimo && ui.ultimo.bruto ? '<button type="button" class="link" data-act="conf-abrir">Colunas erradas? Ajustar</button>' : '') + '</div>' +
     '<div class="card lista" data-drop><div class="lin cab" aria-hidden="true"><span>Nome</span><span>Cargo</span><span class="dir">Salário</span><span></span></div>' +
     '<div id="lista">' + fs.map(linha1).join('') + '</div>' +
     (fs.length >= LIM.funcionarios ? '<button type="button" class="add" disabled>máx. ' + LIM.funcionarios + '</button>' : '<button type="button" class="add" data-act="add">+ Adicionar pessoa</button>') + '</div>' +
-    '<div class="acao-fim"><button type="button" class="btn pri grande" id="continuar" data-act="continuar"' + (fs.some(temNome) ? '' : ' disabled') + '>Continuar</button></div></section>';
+    '<datalist id="cargos">' + cargosDigitados().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+    '<div class="acao-fim"><p class="falta" id="falta"' + (fs.some(temNome) ? ' hidden' : '') + '>Adicione ao menos 1 pessoa</p><button type="button" class="btn pri grande" id="continuar" data-act="continuar"' + (fs.some(temNome) ? '' : ' disabled') + '>Continuar: Empresa</button></div></section>';
   return h;
+}
+function cargosDigitados() {
+  var v = {}, r = [];
+  sim.funcionarios.forEach(function (f) { var c = f.cargo; if (c && !v[c.toLowerCase()]) { v[c.toLowerCase()] = 1; r.push(c); } });
+  return r.slice(0, 40);
 }
 function contador() {
   var n = sim.funcionarios.filter(temNome).length;
@@ -446,13 +544,25 @@ function contador() {
 function linha1(f) {
   return '<div class="lin" data-id="' + esc(f.id) + '">' +
     '<input class="in nome" data-k="nome" maxlength="80" value="' + esc(f.nome) + '" placeholder="Nome" aria-label="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
-    '<input class="in cargo" data-k="cargo" maxlength="60" value="' + esc(f.cargo) + '" placeholder="Cargo" aria-label="Cargo" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
-    '<label class="salw"><span aria-hidden="true">R$</span><input class="in sal" data-k="salario" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="' + (f.salario > 0 ? num2(f.salario) : '') + '" placeholder="0,00" aria-label="Salário em reais"></label>' +
+    '<input class="in cargo" data-k="cargo" maxlength="60" value="' + esc(f.cargo) + '" placeholder="Cargo" aria-label="Cargo" list="cargos" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
+    '<label class="salw"><span aria-hidden="true">R$</span><input class="in sal" data-k="salario" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="' + (f.salario > 0 ? num2(f.salario) : '') + '" placeholder="opcional" aria-label="Salário em reais"></label>' +
     '<button type="button" class="x" data-act="rem" aria-label="Remover ' + esc(f.nome || 'pessoa') + '">×</button></div>';
 }
 function atualizaEstado1() {
   var c = $('#cont'); if (c) c.textContent = contador();
-  var b = $('#continuar'); if (b) b.disabled = !sim.funcionarios.some(temNome);
+  var tn = sim.funcionarios.some(temNome);
+  var b = $('#continuar'); if (b) b.disabled = !tn;
+  var fl = $('#falta'); if (fl) fl.hidden = tn;
+  acoesBase();
+}
+/* linha de ações logo acima do rodapé: só aparece quando há algo guardado */
+function algoGuardado() { return sim.funcionarios.some(temNome) || histLer().length > 0; }
+function acoesBase() {
+  var el = $('#acoes-base'); if (!el) return;
+  var on = algoGuardado();
+  el.hidden = !on;
+  el.innerHTML = on ? '<button type="button" class="btn mini" data-act="m-nova">' + IC.mais + ' Nova simulação</button>' +
+    '<button type="button" class="btn mini perigo-s" data-act="m-apagar">' + IC.lixo + ' Apagar meus dados</button>' : '';
 }
 function adicionarVazio() {
   if (sim.funcionarios.length >= LIM.funcionarios) { toast('Máximo de ' + LIM.funcionarios + ' pessoas.'); return; }
@@ -460,6 +570,7 @@ function adicionarVazio() {
   sim.funcionarios.push(f);
   ext.sujo = true;
   render(true);
+  if (!sim.funcionarios.some(temNome) && sim.funcionarios.length === 1) window.scrollTo(0, 0);
   var el = $('.lin[data-id="' + f.id + '"] .nome');
   if (el) el.focus();
 }
@@ -613,8 +724,8 @@ function minimoHTML(d, compacto) {
   var nome = DIAS_NOME[d].toLowerCase().replace('-feira', '');
   var ctl = '<div class="ctrl-esq"><button type="button" class="mais" data-act="minimo" data-d="' + d + '" data-v="-1" aria-label="Menos uma pessoa no ' + nome + '"' + (v <= 1 ? ' disabled' : '') + '>−</button>' +
     '<b class="nsem">' + v + '</b><button type="button" class="mais" data-act="minimo" data-d="' + d + '" data-v="1" aria-label="Mais uma pessoa no ' + nome + '"' + (v >= np ? ' disabled' : '') + '>+</button></div>';
-  if (compacto) return '<div class="aj-sec"><small>Pessoas no ' + nome + '</small>' + ctl + '</div>';
-  return bloco('Quantas pessoas no ' + nome + '?', ctl + '<p class="dica-min">Menos gente no ' + nome + ' = mais horas na semana.</p>', 'min');
+  if (compacto) return '<div class="aj-sec"><small>Pessoas no ' + nome + ajudaBtn('minimo') + '</small>' + ctl + '</div>';
+  return bloco('Quantas pessoas no ' + nome + '?' + ajudaBtn('minimo'), ctl + '<p class="dica-min">Menos gente no ' + nome + ' = mais horas na semana.</p>', 'min');
 }
 /* textos do acordo de compensação de horas (um só lugar; seguem leis.compensacao.individual) */
 function indiv() { return !!(E.leis && E.leis.compensacao && E.leis.compensacao.individual); }
@@ -625,9 +736,8 @@ function avisoAcordo() {
   toast('Faça o acordo por escrito. Não vale para atividade insalubre nem para menor de 18.', 6000);
 }
 function acordoHTML() {
-  var c = sim.config, h = '<button type="button" class="linha-sw disc" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '"><span>' +
-    (indiv() ? 'Tem acordo de compensação de horas?<small>Individual por escrito ou coletivo. Libera até 10h por dia.</small>' : 'Tem acordo ou convenção coletiva (sindicato) de compensação de horas?<small>Na dúvida, deixe desligado.</small>') + '</span><i class="sw" aria-hidden="true"></i></button>';
-  if (c.acordoColetivo) h += '<button type="button" class="linha-sw disc sub" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '"><span>Convenção ou acordo coletivo permite compensar folgas?<small>Uma semana pode ter 1 folga, se a média do mês for 2 por semana.</small></span><i class="sw" aria-hidden="true"></i></button>';
+  var c = sim.config, h = perguntaNS(indiv() ? 'Tem acordo de compensação de horas?' : 'Tem acordo ou convenção coletiva (sindicato) de compensação de horas?', 'acordo', 'acordo', !!c.acordoColetivo);
+  if (c.acordoColetivo) h += '<div class="sub">' + perguntaNS('Convenção ou acordo coletivo permite compensar folgas?', 'folgasmedia', 'folgasmedia', !!c.folgasMedia) + '</div>';
   return h;
 }
 /* ---- feriados (motor: feriadosNoPeriodo / feriadoFechado) ---- */
@@ -644,7 +754,7 @@ function feriadosSeg() {
   return '<div class="seg peq" role="group" aria-label="Abre nos feriados"><button type="button" data-act="feriados" data-v="fecha" aria-pressed="' + !ab + '">Não</button><button type="button" data-act="feriados" data-v="abre" aria-pressed="' + ab + '">Sim</button></div>';
 }
 function feriadosAjHTML() {
-  return feriadosPer().length ? '<div class="aj-sec"><small>Abre nos feriados</small>' + feriadosSeg() + '</div>' : '';
+  return feriadosPer().length ? '<div class="aj-sec"><small>Abre nos feriados' + ajudaBtn('feriados') + '</small>' + feriadosSeg() + '</div>' : '';
 }
 function bloco(t, corpo, extra) {
   return '<section class="card bloco' + (extra ? ' ' + extra : '') + '"><h2>' + t + '</h2>' + corpo + '</section>';
@@ -689,9 +799,9 @@ function render2() {
   h += bloco('Quando abre?', dias + hor);
   curtos().forEach(function (d) { h += minimoHTML(d, false); });
   var fp = feriadosPer();
-  if (fp.length) h += bloco('Abre nos feriados? <small class="etq">' + esc(fp.map(function (x) { return x.data; }).join(' e ')) + '</small>', feriadosSeg(), 'feri');
+  if (fp.length) h += bloco('Abre nos feriados? <small class="etq">' + esc(fp.map(function (x) { return x.data; }).join(' e ')) + '</small>' + ajudaBtn('feriados'), feriadosSeg(), 'feri');
 
-  h += bloco('Como a equipe trabalha hoje?', '<div class="chips jor">' + M.presets.map(function (p) {
+  h += bloco('Como a equipe trabalha hoje?' + ajudaBtn('turnos'), '<div class="chips jor">' + M.presets.map(function (p) {
     return '<button type="button" class="chip" data-act="preset" data-v="' + esc(p.id) + '" aria-pressed="' + (ext.presetId !== 'turnos' && presetAtual().id === p.id) + '">' + esc(p.nome) + '</button>';
   }).join('') + '<button type="button" class="chip" data-act="preset" data-v="outra" aria-pressed="' + (ext.presetId === 'outra') + '">Outra</button>' +
     '<button type="button" class="chip" data-act="preset" data-v="turnos" aria-pressed="' + (ext.presetId === 'turnos') + '">Turnos diferentes</button></div>' +
@@ -700,12 +810,12 @@ function render2() {
 
   if (nab >= 6) {
     var dcs = curtos();
-    h += bloco('Dias de maior movimento <small class="etq">evitamos folgas nesses dias</small>', '<div class="chips">' + fn.map(function (d, i) {
+    h += bloco('Dias de maior movimento <small class="etq">evitamos folgas nesses dias</small>' + ajudaBtn('pico'), '<div class="chips">' + fn.map(function (d, i) {
       if (!d.aberto || dcs.indexOf(i) >= 0) return '';   // no dia curto vale a pergunta 'Quantas pessoas…'
       return '<button type="button" class="chip" data-act="pico" data-d="' + i + '" aria-pressed="' + (e.pico.indexOf(i) >= 0) + '" title="' + DIAS_NOME[i] + '">' + DIAS_CURTO[i] + '</button>';
     }).join('') + '</div>');
     var fx = sim.config.folgas === 'fixa';
-    h += bloco('Folgas', '<div class="opcoes"><button type="button" class="opc" data-act="folgas" data-v="rodizio" aria-pressed="' + !fx + '"><b>Rodízio</b><span>As folgas mudam toda semana</span></button>' +
+    h += bloco('Folgas' + ajudaBtn('folgas'), '<div class="opcoes"><button type="button" class="opc" data-act="folgas" data-v="rodizio" aria-pressed="' + !fx + '"><b>Rodízio</b><span>As folgas mudam toda semana</span></button>' +
       '<button type="button" class="opc" data-act="folgas" data-v="fixa" aria-pressed="' + fx + '"><b>Fixas</b><span>Cada um folga sempre nos mesmos dias</span></button></div>');
   }
 
@@ -716,9 +826,9 @@ function render2() {
       }).join('') + '</div>');
   }
 
-  h += acordoHTML();
+  h += '<section class="card bloco bloco-perg">' + acordoHTML() + '</section>';
 
-  h += '<div class="acao-fim"><button type="button" class="btn pri grande" data-act="gerar"' + (nab ? '' : ' disabled') + '>Gerar escala</button></div></section>';
+  h += '<div class="acao-fim"><button type="button" class="btn pri grande" data-act="gerar"' + (nab ? '' : ' disabled') + '>Ver a escala</button></div></section>';
   return h;
 }
 
@@ -831,7 +941,7 @@ function topo3() {
   var c = sim.config, h = '<h1>' + esc(sim.empresa.nome || 'Sua empresa') + '</h1><div class="topo3-dir">';
   h += '<div class="seg" role="group" aria-label="Jornada semanal">' +
     '<button type="button" data-act="horas" data-v="42" aria-pressed="' + (c.horas === 42) + '"><b>42h</b><small><span class="l">regra a partir de 16/12/2026</span><span class="cu">desde 16/12/26</span></small></button>' +
-    '<button type="button" data-act="horas" data-v="40" aria-pressed="' + (c.horas === 40) + '"><b>40h</b><small><span class="l">regra a partir de 16/12/2027</span><span class="cu">desde 16/12/27</span></small></button></div>' +
+    '<button type="button" data-act="horas" data-v="40" aria-pressed="' + (c.horas === 40) + '"><b>40h</b><small><span class="l">regra a partir de 16/12/2027</span><span class="cu">desde 16/12/27</span></small></button></div>' + ajudaBtn('horas') +
     '<button type="button" class="btn mini aj-btn" data-act="ajustes" aria-haspopup="true" aria-label="Ajustes">' + ICONE_AJ + '<span>Ajustes</span></button>';
   return h + '</div>';
 }
@@ -868,7 +978,7 @@ function faixaCurta() {
   var nomes = ds.map(nomeDia).join(' e no ');
   var h = '<div class="faixa curta"><div class="fx-t2"><b>Quem trabalha no ' + esc(nomes) + ' fica com ' + esc(dur(r.minutos)) + ' na semana.</b>' +
     '<small>' + (ds.length === 1 ? 'O ' + nomeDia(ds[0]) + ' tem só ' + esc(dur(fn[ds[0]].fecha - fn[ds[0]].abre)) : 'Os dias curtos têm poucas horas') +
-    ' e, ' + (sim.config.acordoColetivo ? '' : 'sem ' + rotAcordo() + ', ') + 'o dia não passa de ' + esc(dur(lim)) + '.</small></div>' +
+    (sim.config.acordoColetivo ? ' e o horário da empresa não comporta o resto nos outros dias.' : ' e, sem ' + rotAcordo() + ', o dia não passa de ' + esc(dur(lim)) + '.') + '</small></div>' +
     '<div class="chips rol">' +
     (r.comAcordo ? '<button type="button" class="chip peq" data-act="acordo">Tenho ' + esc(rotAcordo()) + '</button>' : '') +
     '<button type="button" class="chip peq" data-act="curto-menos" aria-pressed="' + !!ui.curtoMin + '">Menos gente no ' + esc(nomeDia(ds[0])) + '</button>' +
@@ -884,12 +994,12 @@ function faixaCurta() {
 }
 function acordoAjHTML() {
   var c = sim.config;
-  return '<div class="aj-sec"><small>' + (indiv() ? 'Acordo de compensação' : 'Acordo coletivo') + '</small><button type="button" class="linha-sw peq" role="switch" data-act="acordo" aria-checked="' + !!c.acordoColetivo + '" aria-label="Tem acordo de compensação de horas"><i class="sw" aria-hidden="true"></i></button></div>' +
-    (c.acordoColetivo ? '<div class="aj-sec"><small>Compensar folgas</small><button type="button" class="linha-sw peq" role="switch" data-act="folgasmedia" aria-checked="' + !!c.folgasMedia + '" aria-label="Convenção ou acordo coletivo permite compensar folgas"><i class="sw" aria-hidden="true"></i></button></div>' : '');
+  return '<div class="aj-sec"><small>' + (indiv() ? 'Acordo de compensação' : 'Acordo coletivo') + ajudaBtn('acordo') + '</small>' + parNS('acordo', !!c.acordoColetivo, 'Tem acordo de compensação de horas') + '</div>' +
+    (c.acordoColetivo ? '<div class="aj-sec"><small>Compensar folgas' + ajudaBtn('folgasmedia') + '</small>' + parNS('folgasmedia', !!c.folgasMedia, 'Compensar folgas') + '</div>' : '');
 }
 function ajustesHTML() {
   var n = sim.config.semanas;
-  return '<div class="aj-sec"><small>Modo</small><div class="seg peq" role="group" aria-label="Modo">' +
+  return '<div class="aj-sec"><small>Modo' + ajudaBtn('modo') + '</small><div class="seg peq" role="group" aria-label="Modo">' +
     '<button type="button" data-act="modo" data-v="auto" aria-pressed="' + !manual() + '">Automática</button>' +
     '<button type="button" data-act="modo" data-v="manual" aria-pressed="' + manual() + '">Manual</button></div></div>' +
     '<div class="aj-sec"><small>Semanas</small><div class="ctrl-esq"><button type="button" class="mais" data-act="semanas" data-v="-1" aria-label="Menos uma semana"' + (n <= 4 ? ' disabled' : '') + '>−</button>' +
@@ -949,7 +1059,7 @@ function reforcoModo(modo) {
   return r;
 }
 function rfSeg() {
-  return '<div class="rf-modo"><small>Quem cobre a folga?</small><div class="seg peq" role="group" aria-label="Quem cobre a folga">' +
+  return '<div class="rf-modo"><small>Quem cobre a folga?' + ajudaBtn('cobre') + '</small><div class="seg peq" role="group" aria-label="Quem cobre a folga">' +
     '<button type="button" data-act="rf-modo" data-v="equipe" aria-pressed="' + modoEquipe() + '">Qualquer colega</button>' +
     '<button type="button" data-act="rf-modo" data-v="cargo" aria-pressed="' + !modoEquipe() + '">Só o mesmo cargo</button></div></div>';
 }
@@ -1482,9 +1592,9 @@ function abrirMenu(anchor) {
   var m = $('#menu');
   if (!m.hidden) { m.hidden = true; return; }
   m.className = 'menu';
-  m.innerHTML = '<button type="button" role="menuitem" data-act="m-nova">Nova simulação</button>' + (histLer().length ? '<button type="button" role="menuitem" data-act="m-hist">Minhas simulações</button>' : '') + '<button type="button" role="menuitem" data-act="m-abrir">Abrir arquivo</button><button type="button" role="menuitem" data-act="m-salvar">Salvar arquivo</button>' +
+  m.innerHTML = '<button type="button" role="menuitem" class="m-nova" data-act="m-nova">' + IC.mais + ' Nova simulação</button>' + (histLer().length ? '<button type="button" role="menuitem" data-act="m-hist">Minhas simulações</button>' : '') + '<button type="button" role="menuitem" data-act="m-abrir">Abrir arquivo</button><button type="button" role="menuitem" data-act="m-salvar">Salvar arquivo</button>' +
     (ext.passo === 3 && typeof (E.exportar || {}).arquivoExcel === 'function' ? '<button type="button" role="menuitem" class="so-cel" data-act="enviar">Enviar ao escritório</button>' : '') +
-    (ext.passo === 3 && typeof (E.exportar || {}).dominio === 'function' ? '<button type="button" role="menuitem" data-act="m-dominio">Planilha para a contabilidade</button>' : '') + '<button type="button" role="menuitem" data-act="m-ajuda">Como usar</button><button type="button" role="menuitem" data-act="m-base">Base legal</button><button type="button" role="menuitem" data-act="m-apagar">Apagar meus dados</button>';
+    (ext.passo === 3 && typeof (E.exportar || {}).dominio === 'function' ? '<button type="button" role="menuitem" data-act="m-dominio">Planilha para a contabilidade</button>' : '') + '<button type="button" role="menuitem" data-act="m-ajuda">Como usar</button><button type="button" role="menuitem" data-act="m-base">Base legal</button><hr class="m-sep"><button type="button" role="menuitem" class="m-apagar" data-act="m-apagar">' + IC.lixo + ' Apagar meus dados</button>';
   posMenu(anchor);
   var b = m.querySelector('button'); if (b) b.focus();
 }
@@ -1496,14 +1606,14 @@ function abrirAjustes(anchor) {
   posMenu(anchor);
 }
 function fecharMenu() { var m = $('#menu'); m.hidden = true; m.innerHTML = ''; }
-function confirmar(titulo, texto, ok, fn) {
+function confirmar(titulo, texto, ok, fn, perigo) {
   var d = $('#dlg');
   d.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">' + esc(titulo) + '</h2><p>' + esc(texto) + '</p>' +
-    '<div class="dlg-ac"><button type="button" class="btn" data-act="dlg-nao">Cancelar</button><button type="button" class="btn pri" data-act="dlg-sim">' + esc(ok) + '</button></div></div>';
+    '<div class="dlg-ac"><button type="button" class="btn" data-act="dlg-nao">Cancelar</button><button type="button" class="btn pri' + (perigo ? ' perigo' : '') + '" data-act="dlg-sim">' + esc(ok) + '</button></div></div>';
   d.hidden = false; ui.dlgFn = fn;
   var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
 }
-function fecharDlg() { var d = $('#dlg'); d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); ui.dlgFn = null; ui.histDlg = false; }
+function fecharDlg() { var d = $('#dlg'); d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); d.classList.remove('sheet'); ui.dlgFn = null; ui.histDlg = false; }
 function abrirBase() {
   var fs = (E.leis && Array.isArray(E.leis.fontes)) ? E.leis.fontes : [], pend = (E.leis && typeof E.leis.pendente === 'string') ? E.leis.pendente : '';
   var d = $('#dlg');
@@ -1516,8 +1626,9 @@ function abrirBase() {
   var b = d.querySelector('.x'); if (b) b.focus();
 }
 function novaSimulacao() {
+  histGuardar(true);
   agendarSalvar.cancel(); ultSalvo = null; lsDel('escala.sim');
-  sim = M.novaSim(); ui.histId = null; ui.reforcoN = 0; ui.histOculto = true;
+  sim = M.novaSim(); ui.histId = null; ui.reforcoN = 0; ui.histOculto = false;
   ext = { passo: 1, max: 1, presetId: null, presetManual: false, sujo: true, sig: '', gerou: false };
   ui.painel = null; ui.horDiff = false; ui.mostraInfo = false; cache = { val: null, res: null, s40: null };
   render(false); window.scrollTo(0, 0); salvarAgora();
@@ -1655,7 +1766,6 @@ function onClick(ev) {
     case 'dica-fim': dicaFim(); break;
     case 'm-ajuda': fecharMenu(); abrirTutorial(); break;
     case 'm-hist': fecharMenu(); abrirHistDlg(); break;
-    case 'hist-nova': ui.histOculto = true; render(true); break;
     case 'hist-abrir': histAbrir(id); break;
     case 'hist-rem': {
       var voltar = ui.histDlg, nm = '';
@@ -1663,10 +1773,10 @@ function onClick(ev) {
       confirmar('Remover simulação?', nm, 'Remover', function () { histRemover(id); if (voltar) abrirHistDlg(); else render(true); });
       break;
     }
-    case 'm-nova': fecharMenu(); confirmar('Nova simulação?', 'A simulação atual será apagada.', 'Começar de novo', novaSimulacao); break;
+    case 'm-nova': fecharMenu(); confirmar('Começar outra?', sim.funcionarios.some(temNome) ? 'A atual fica guardada em Minhas simulações.' : 'A tela será limpa.', 'Começar outra', novaSimulacao); break;
     case 'm-abrir': fecharMenu(); $('#arq-json').click(); break;
     case 'm-salvar': fecharMenu(); pedirSalvar(false); break;
-    case 'm-apagar': fecharMenu(); confirmar('Apagar meus dados?', 'Tudo o que está guardado neste aparelho será removido.', 'Apagar', apagarTudo); break;
+    case 'm-apagar': fecharMenu(); confirmar('Apagar meus dados?', 'Apaga tudo deste aparelho. Não dá para desfazer.', 'Apagar', apagarTudo, true); break;
     case 'sv-ok': {
       var sv = $('#sv-senha'), sn = sv ? sv.value : '';
       if (sv) sv.value = '';
@@ -1698,7 +1808,8 @@ function onClick(ev) {
     case 'modelo': seguro(function () { return E.importar.modelo(); }, 'Não foi possível baixar o modelo.'); break;
     case 'exemplo': carregarExemplo(); render(false); toast('Exemplo carregado.'); break;
     case 'importar': $('#arq').click(); break;
-    case 'continuar': if (sim.funcionarios.some(temNome)) ir(2); break;
+    case 'ajuda': abrirAjuda(el.dataset.v); break;
+    case 'continuar': if (sim.funcionarios.some(temNome)) { sim.funcionarios = sim.funcionarios.filter(temNome); ir(2); } break;
 
     // passo 2
     case 'ramo': sim.empresa.ramo = v; semanasAuto(); ext.sujo = true; render(true); break;
@@ -1756,11 +1867,11 @@ function onClick(ev) {
       sim.empresa.feriados = v === 'abre' ? 'abre' : 'fecha'; ext.sujo = true;
       if (ext.passo === 3) { if (!manual()) gerarTudo({ leve: true }); else recalc3({ topo: true }); } else render(true); break;
     case 'acordo':
-      sim.config.acordoColetivo = !sim.config.acordoColetivo; if (!sim.config.acordoColetivo) sim.config.folgasMedia = false;
+      sim.config.acordoColetivo = v ? v === 'sim' : !sim.config.acordoColetivo; if (!sim.config.acordoColetivo) sim.config.folgasMedia = false;
       if (sim.config.acordoColetivo) avisoAcordo();
       ext.sujo = true; if (ext.passo === 3) gerarTudo({ leve: true }); else render(true); break;
     case 'folgasmedia':
-      sim.config.folgasMedia = !sim.config.folgasMedia; ext.sujo = true;
+      sim.config.folgasMedia = v ? v === 'sim' : !sim.config.folgasMedia; ext.sujo = true;
       if (ext.passo === 3) gerarTudo({ leve: true }); else render(true); break;
     case 'lim40': if (sim.config.horas !== 40) { sim.config.horas = 40; gerarTudo(); } break;
     case 'limacordo': sim.config.acordoColetivo = true; avisoAcordo(); gerarTudo({ leve: true }); break;
@@ -1868,9 +1979,9 @@ function onInput(ev) {
     if (lin && el.dataset.k) {
       f = byId(lin.dataset.id); if (!f) return;
       if (el.dataset.k === 'salario') {
-        var dg = el.value.replace(/\D/g, '').slice(0, 9);
-        f.salario = dg ? Math.min(LIM.salarioMax, parseInt(dg, 10) / 100) : 0;
-        el.value = dg ? num2(f.salario) : '';
+        var dg = el.value.replace(/[^\d.,]/g, '').slice(0, 12);
+        if (dg !== el.value) el.value = dg;
+        f.salario = lerSalario(dg);
       } else if (el.dataset.k === 'nome' || el.dataset.k === 'cargo') f[el.dataset.k] = T(el.value, el.dataset.k === 'nome' ? LIM.nome : LIM.texto);
       ext.sujo = true; atualizaEstado1(); agendarSalvar();
     }
@@ -1892,15 +2003,24 @@ function onInput(ev) {
   } else if (ext.passo === 3 && el.dataset.pf) {
     f = byId(ui.painel); if (!f) return;
     if (el.dataset.pf === 'salario') {
-      var dg2 = el.value.replace(/\D/g, '').slice(0, 9);
-      f.salario = dg2 ? Math.min(LIM.salarioMax, parseInt(dg2, 10) / 100) : 0;
-      el.value = dg2 ? num2(f.salario) : '';
+      var dg2 = el.value.replace(/[^\d.,]/g, '').slice(0, 12);
+      if (dg2 !== el.value) el.value = dg2;
+      f.salario = lerSalario(dg2);
     } else if (el.dataset.pf === 'nome' || el.dataset.pf === 'cargo') f[el.dataset.pf] = T(el.value, el.dataset.pf === 'nome' ? LIM.nome : LIM.texto);
     agendarSalvar();
   }
 }
+// Salário digitado do jeito natural: "2000" = R$ 2.000,00; "2000,50" ou "2.000,50" = R$ 2.000,50 (formata ao sair do campo)
+function lerSalario(txt) {
+  var s = String(txt == null ? '' : txt).replace(/[^\d.,]/g, '');
+  if (s.indexOf(',') >= 0) { var pv = s.lastIndexOf(','); s = s.slice(0, pv).replace(/[.,]/g, '') + '.' + s.slice(pv + 1).replace(/[.,]/g, ''); }
+  else if (!/^\d+\.\d{1,2}$/.test(s)) s = s.replace(/\./g, '');
+  var v = parseFloat(s);
+  return isFinite(v) && v > 0 ? Math.min(LIM.salarioMax, Math.round(v * 100) / 100) : 0;
+}
 function onChange(ev) {
   var el = ev.target, f;
+  if (el.dataset && (el.dataset.k === 'salario' || el.dataset.pf === 'salario')) { var vs = lerSalario(el.value); el.value = vs > 0 ? num2(vs) : ''; return; }
   if (el.dataset && el.dataset.ts) { aoEditarTabela(el); return; }
   if (el.dataset && el.dataset.tnPre != null) {
     var tp = listaTurnos()[+el.dataset.tnPre], dp = diasDoPreset(el.value);
@@ -1950,10 +2070,30 @@ function onKey(ev) {
   }
   if (ev.key === 'Enter' && ev.target.id === 'pw') { ev.preventDefault(); $('[data-act="pw-ok"]').click(); return; }
   if (ev.key === 'Enter' && ev.target.id === 'sv-senha') { ev.preventDefault(); $('[data-act="sv-ok"]').click(); return; }
+  if (ev.key === 'Enter' && ext.passo === 1 && ev.target.dataset && ev.target.dataset.k && !ev.isComposing) {
+    ev.preventDefault(); enterLinha(ev.target); return;
+  }
   var cel = ev.target.closest && ev.target.closest('#grade td.c');
   if (cel) { teclaGrade(ev, cel); return; }
   var dr = ev.target.closest && ev.target.closest('#drop');
   if (dr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); $('#arq').click(); }
+}
+function enterLinha(el) {
+  var lin = el.closest('.lin'), k = el.dataset.k;
+  if (k === 'nome') { var c = lin.querySelector('.cargo'); if (c) c.focus(); return; }
+  if (k === 'cargo') { var s = lin.querySelector('.sal'); if (s) s.focus(); return; }
+  var prox = lin.nextElementSibling;
+  if (prox && prox.classList.contains('lin')) { var n = prox.querySelector('.nome'); if (n) n.focus(); return; }
+  var f = byId(lin.dataset.id);
+  if (f && temNome(f)) adicionarVazio();
+}
+function onPaste(ev) {
+  var el = ev.target;
+  if (ext.passo !== 1 || !el.dataset || el.dataset.k !== 'nome') return;
+  var t = ev.clipboardData ? ev.clipboardData.getData('text') : '';
+  if (!t || !/[\n\t]/.test(t.replace(/[\r\n]+$/, ''))) return;
+  ev.preventDefault();
+  colarPessoas(t, el.closest('.lin'));
 }
 function zonaDrop(ev) { return ev.target.closest && ev.target.closest('[data-drop]'); }
 function onDragOver(ev) {
@@ -1998,7 +2138,7 @@ var SLIDES = [
       '<circle cx="120" cy="50" r="24" fill="#052460"/><text x="120" y="58" text-anchor="middle" fill="#fff" font-size="22" font-weight="700">2</text>' +
       '<circle cx="200" cy="50" r="24" fill="#CAF1CE" stroke="#052460" stroke-width="3"/><text x="200" y="58" text-anchor="middle" fill="#052460" font-size="22" font-weight="700">3</text>' +
       '<g fill="#08267B" font-size="13" font-weight="600" text-anchor="middle"><text x="40" y="105">Equipe</text><text x="120" y="105">Empresa</text><text x="200" y="105">Escala</text></g></svg>' },
-  { t: '1 · Envie a equipe', p: 'Envie a lista de funcionários (Excel ou PDF) ou digite os nomes. Seus dados ficam só neste aparelho.',
+  { t: '1 · Envie a equipe', p: 'Digite a equipe aqui mesmo ou anexe uma lista pronta (Excel, PDF). Seus dados ficam só neste aparelho.',
     svg: '<svg ' + SV + '><rect x="36" y="64" width="168" height="56" rx="14" fill="#fff" stroke="#71C7D8" stroke-width="3" stroke-dasharray="8 6"/>' +
       '<rect x="98" y="6" width="44" height="56" rx="6" fill="#fff" stroke="#052460" stroke-width="3"/><path d="M128 6v14h14" fill="#CAF1CE" stroke="#052460" stroke-width="3" stroke-linejoin="round"/>' +
       '<g stroke="#48778B" stroke-width="3" stroke-linecap="round"><path d="M106 34h28M106 44h28M106 54h18"/></g>' +
@@ -2169,6 +2309,7 @@ function init() {
   document.addEventListener('input', guard(onInput));
   document.addEventListener('change', guard(onChange));
   document.addEventListener('keydown', guard(onKey));
+  document.addEventListener('paste', guard(onPaste));
   document.addEventListener('dragover', guard(onDragOver));
   document.addEventListener('dragleave', guard(onDragLeave));
   document.addEventListener('drop', guard(onDrop));

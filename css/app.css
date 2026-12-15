@@ -333,7 +333,7 @@ td.c.err.T::before { background: var(--menta); }
 .dlg-ac { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; background: var(--marinho); color: #fff; padding: 12px 20px;
-  border-radius: 999px; font-size: 14px; font-weight: 500; box-shadow: 0 6px 24px rgba(5, 36, 96, .35); max-width: calc(100% - 32px); text-align: center; animation: sobe .2s ease;
+  border-radius: 18px; font-size: 14px; font-weight: 500; box-shadow: 0 6px 24px rgba(5, 36, 96, .35); width: max-content; max-width: min(calc(100% - 32px), 460px); text-align: center; animation: sobe .2s ease;
 }
 
 /* ---------- responsivo ---------- */
@@ -838,3 +838,69 @@ button.rf-chip { cursor: pointer; font-weight: 600; }
 .curta-min { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; font-size: 12px; color: var(--petroleo); }
 .curta-min .mais { width: 40px; min-height: 40px; padding: 0; border: 1.5px solid var(--linha); background: #fff; border-radius: 10px; font-size: 18px; }
 .curta-min .ctrl-esq { display: flex; align-items: center; gap: 10px; }
+
+/* ---------- tela inicial, ajuda "?", ações de base (tarefa 7) ---------- */
+.ini .tit { text-align: center; margin: 8px 0 18px; }
+.ini-col { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.ini-pri, .ini-sec, .anexo { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border-radius: 16px; font-family: inherit; cursor: pointer; }
+.ini-pri span, .ini-sec span, .anexo span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ini-pri { min-height: 76px; padding: 14px 20px; background: var(--marinho); color: #fff; border: 2px solid var(--marinho); box-shadow: var(--sombra); }
+.ini-pri b { font-size: 18px; }
+.ini-pri small { font-size: 13px; opacity: .85; font-weight: 500; }
+.ini-pri:hover { background: var(--royal); border-color: var(--royal); }
+.ini-sec { min-height: 60px; padding: 10px 20px; background: #fff; color: var(--marinho); border: 2px solid var(--marinho); }
+.ini-sec b { font-size: 15px; }
+.ini-sec small, .anexo small { font-size: 12px; color: var(--petroleo); font-weight: 500; }
+.ini-sec:hover { background: var(--menta); }
+.anexo { min-height: 48px; padding: 6px 16px; background: transparent; color: var(--petroleo); border: 1.5px dashed var(--petroleo); border-radius: 12px; }
+.anexo b { font-size: 13px; color: var(--marinho); }
+.anexo:hover, [data-drop].sobre .anexo { background: var(--menta); border-color: var(--marinho); }
+.ini-ex { align-self: center; }
+.ini .priv { justify-content: center; margin-top: 0; }
+.ini .hist-card { max-width: 520px; margin: 22px auto 0; }
+.links-linha .btn.mini { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.links-linha { margin: 0 0 10px; gap: 8px 10px; align-items: center; }
+.falta { color: var(--petroleo); font-size: 13px; margin-bottom: 6px; text-align: center; }
+.acao-fim:has(.falta) { flex-direction: column; align-items: center; }
+
+/* "?" de ajuda */
+.aj-q { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: 8px; vertical-align: middle; border-radius: 50%; border: 1.5px solid var(--petroleo); background: #fff; color: var(--petroleo); font: 700 13px/1 inherit; font-family: inherit; padding: 0; position: relative; flex: none; cursor: pointer; }
+.aj-q::after { content: ""; position: absolute; inset: -10px; }
+.aj-q:hover { background: var(--menta); color: var(--marinho); border-color: var(--marinho); }
+.topo3-dir .aj-q { margin-left: -4px; }
+.dlg.ajuda p + p { margin-top: 8px; }
+.dlg.ajuda p { color: var(--marinho); }
+@media (max-width: 700px) {
+  .dlg-fundo.sheet { align-items: end; padding: 0; }
+  .dlg-fundo.sheet .dlg { width: 100%; border-radius: 20px 20px 0 0; animation: sobe .25s ease; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+}
+
+/* pergunta Sim/Não */
+.perg { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 4px 2px; margin-top: 4px; }
+.perg-t { font-size: 14px; font-weight: 600; color: var(--marinho); flex: 1 1 220px; }
+.perg .seg.peq { flex: none; }
+.sub { margin-left: 14px; }
+
+/* ações de base e menu */
+.acoes-base { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px 4px; }
+.acoes-base[hidden] { display: none; }
+.acoes-base .btn { display: inline-flex; align-items: center; gap: 6px; }
+.btn.perigo-s { color: #B3261E; border-color: #B3261E; }
+.btn.perigo-s:hover { background: #FDECEA; }
+.btn.pri.perigo { background: #B3261E; border-color: #B3261E; }
+.btn.pri.perigo:hover { background: #8C1D18; border-color: #8C1D18; }
+.menu .m-nova { font-weight: 800; color: var(--marinho); display: flex; align-items: center; gap: 8px; }
+.menu .m-apagar { color: #B3261E; display: flex; align-items: center; gap: 8px; }
+.menu .m-apagar:hover, .menu .m-apagar:focus-visible { background: #FDECEA; }
+.m-sep { border: 0; border-top: 1px solid var(--linha); margin: 4px 6px; }
+.topo-dir { display: flex; align-items: center; gap: 8px; }
+.topo-nova { display: none; }
+@media (min-width: 900px) { .topo-nova { display: inline-flex; align-items: center; } }
+
+/* rodapé com logo */
+.rodape-dev { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.rodape-logo { height: 22px; width: auto; display: block; }
+
+/* pergunta Sim/Não dentro de cartão (acordo de compensação) */
+.bloco-perg .perg { padding: 0; margin-top: 0; }
+.bloco-perg .sub { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(72, 119, 139, .22); }

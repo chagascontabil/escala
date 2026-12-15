@@ -180,9 +180,11 @@ Escala.exportar.salvar(sim) → baixa .json da simulação      Escala.exportar.
 
 ## Interface (3 passos, uma tela cada)
 
-1. **Equipe** — área grande para soltar o relatório (Excel, CSV ou PDF) + “adicionar à mão” + “ver exemplo”. Depois, tabela editável: nome, cargo, salário (e remover).
+1. **Equipe** — "Quem trabalha na empresa?". O caminho principal é **digitar no próprio sistema**: botão grande "Digitar a equipe" (Enter cria a próxima pessoa; colar várias linhas cria várias; salário digitado do jeito natural — "2000" = R$ 2.000,00, formata ao sair do campo); depois "Baixar modelo de planilha" (contorno) e, com menos peso, "Anexar lista pronta" (Excel, CSV, PDF, Word; arrastar vale na tela toda). "Ver exemplo" é link. Tabela editável: nome, cargo, salário (opcional) e remover.
 2. **Empresa** — poucas perguntas, respondidas com cliques: ramo; dias e horário de funcionamento; jornada de hoje (presets, aplicada a todos); e, só quando fizer sentido (abre 6–7 dias): dias de maior movimento e folgas fixas × rodízio; (abre domingo): quem é mulher (domingo quinzenal).
 3. **Escala** — resultado imediato: selo de conformidade, alternador **42h | 40h**, 3–4 números-resumo (horas da equipe antes→depois, valor da hora, situação), grade de semanas × funcionários (clicar numa célula alterna trabalho/folga e revalida na hora; linha de cobertura por dia), painel do funcionário (horários por dia, comparação atual × proposta, pendências com a base legal), exportar (PDF/Excel) e salvar.
+
+**Ajuda e ações sempre à vista:** toda pergunta menos óbvia tem um "?" (`ajudaBtn(k)` + objeto `AJUDA` em app.js; balão no computador, folha inferior no celular). Perguntas de sim/não usam [Não] [Sim] visíveis (`perguntaNS`), nunca interruptor escondido. "+ Nova simulação" (guarda a atual em Minhas simulações) e "Apagar meus dados" (vermelho) ficam no cabeçalho (computador), no menu e numa linha acima do rodapé quando há algo guardado. Rodapé: "Desenvolvido por" + logo da Chagas.
 
 **Modo manual** (`config.modo = 'manual'`, alternador Automática | Manual no passo 3): equivale à planilha antiga. A interface nunca chama `gerar`; o usuário digita, por funcionário, a jornada de hoje (`f.atual`) e a proposta por dia da semana (`f.fixos[dow]`; dia sem horário = folga em todas as semanas) e pode alternar células da grade. O motor continua conferindo e calculando tudo em tempo real. Ao entrar no manual, a escala automática atual vira o ponto de partida (nada se perde); voltar ao automático refaz a escala (com confirmação).
 
