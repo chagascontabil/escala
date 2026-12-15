@@ -30,7 +30,7 @@ Sistema para o empresário leigo simular a escala da equipe após o fim do 6x1 (
 | `modelo/modelo-equipe.xlsx` (+ `gerar_modelo.py`) | modelo padrão de lista de funcionários |
 | `exemplos/` | arquivos de exemplo para testar a importação |
 | `testes.html`, `testes-importar.html`, `testes-seguranca.html` (+ `js/testes*.js`) | testes (rodam no navegador; abrir por `http://localhost:8765/` com o servidor de `.claude/launch.json`) |
-| `_headers` | cabeçalhos de segurança para a hospedagem |
+| `_headers`, `publicar.sh` | cabeçalhos de segurança para a hospedagem; script que monta `dist/` (o que vai ao ar) |
 | `assets/` | logos Chagas (`CHAGAS_simbolo.png`, `CHAGAS_logo_horizontal_colorida.png`, `..._negativa.png`) |
 
 Ordem de carga em `index.html`: `erros.js`, `leis.js`, `seguranca.js`, `motor.js`, `importar.js`, `exportar.js`, `app.js`.
@@ -240,6 +240,9 @@ Os dados (nomes, salários) nunca saem do aparelho: não há servidor, nem envio
 - **Guarda local**: `localStorage` expira após 30 dias sem uso; menu tem 'Apagar meus dados'.
 - **Resiliência**: nenhum dado corrompido pode travar a tela — erro em qualquer render cai numa tela de recuperação.
 - **Hospedagem**: usar os cabeçalhos de `_headers` (CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, HSTS) e sempre HTTPS.
+- **Publicação**: `sh publicar.sh` monta `dist/` só com o que vai ao ar (index.html, `_headers`, css, js sem `testes*`, vendor, assets, `modelo/modelo-equipe.xlsx`); na hospedagem, comando de build = `sh publicar.sh`, pasta de saída = `dist`. Testes, exemplos, scripts e este arquivo não são publicados.
+- **Endurecimento (auditoria de 15/12/2026)**: com `?demo=` na URL nada é gravado no `localStorage` (`ui.semGravar`); zip (xlsx/docx) é recusado antes de abrir se o diretório central declarar > 60 MB, > 2.000 entradas, razão > 200 em entrada > 5 MB ou Zip64 (`zipPesado` em importar.js); `erros.js` esconde a página e marca `Escala.bloqueado` quando ela está dentro de iframe (o `init` não roda); sem `Escala.seguranca` o app não inicia (falha fechada); ids `__proto__`/`constructor`/`prototype` são trocados no saneamento; senha do arquivo protegido: mínimo 8 caracteres para cifrar (abrir aceita as antigas); itens vencidos (30 dias) são apagados ao abrir a página; registro de erros limitado a 40 entradas. CSP sem `data:`/`blob:`.
+- **Privacidade (LGPD — Lei 13.709/2018, arts. 6º, 9º, 18, 41 e 46, lidos no Planalto em 15/12/2026)**: tela `abrirPrivacidade()` (`data-act="m-priv"`; menu, rodapé e "Saiba mais" na tela inicial) informa dados usados, finalidade, local (só o aparelho), prazo (30 dias), compartilhamento (só se o usuário enviar), direitos, registro de acesso pela hospedagem e contato (`leis.escritorio`); traz o botão "Apagar meus dados". Coletar só o necessário: nenhum campo novo de dado pessoal sem necessidade para o cálculo. Não lidas: normas da ANPD (ex.: dispensa de encarregado para agentes de pequeno porte).
 
 Marca do sistema: **Escala Mais+** (logos recortadas em `assets/`): `escala-logo.png` / `escala-logo-p.png` (padrão, fundo claro), `escala-logo-negativa.png` / `-p` (só em fundo escuro), `escala-simbolo.png` / `escala-simbolo-negativo.png`, ícones `escala-icone-{32,48,96,192}.png` (transparentes) e `escala-icone-180.png` (fundo branco, iOS). Cabeçalho: logo no desktop, símbolo no celular. A impressão leva a logo Escala Mais+ à esquerda e a da Chagas à direita.
 

@@ -1,7 +1,7 @@
 # Cabeçalhos de segurança para a hospedagem (formato Netlify / Cloudflare Pages).
 # Em outro servidor (Caddy, Nginx, Apache), configure os mesmos cabeçalhos. Sirva sempre por HTTPS.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

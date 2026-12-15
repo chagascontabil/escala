@@ -259,6 +259,26 @@ window.rodarDificeis = async function (ctx) {
   await C('F23 zip truncado/corrompido', new File([zip.slice(0, Math.floor(zip.length / 2))], 'e.xlsx'), /ler|Excel|CSV|corromp/i);
   var lixo = new Uint8Array(zip); for (var zi = 200; zi < Math.min(lixo.length, 900); zi++) lixo[zi] = (zi * 37) & 255;
   await C('F24 zip com miolo corrompido', new File([lixo], 'e.xlsx'), /ler|Excel|CSV|corromp|vazio/i);
+  // zip sintético em memória: 1 entrada com tamanhos declarados (sem dados reais; o limite é checado antes de abrir)
+  function zipFalso(entradas) {
+    var nomes = entradas.map(function (e, i) { return 'x' + i + '.xml'; }), cdLen = 0, i;
+    nomes.forEach(function (nm) { cdLen += 46 + nm.length; });
+    var out = new Uint8Array(4 + cdLen + 22), dv = new DataView(out.buffer), o = 4;
+    out.set([0x50, 0x4B, 3, 4]);
+    entradas.forEach(function (e, ix) {
+      dv.setUint32(o, 0x02014b50, true); dv.setUint32(o + 20, e.c, true); dv.setUint32(o + 24, e.u, true);
+      dv.setUint16(o + 28, nomes[ix].length, true);
+      for (i = 0; i < nomes[ix].length; i++) out[o + 46 + i] = nomes[ix].charCodeAt(i);
+      o += 46 + nomes[ix].length;
+    });
+    dv.setUint32(o, 0x06054b50, true); dv.setUint16(o + 8, entradas.length, true); dv.setUint16(o + 10, entradas.length, true);
+    dv.setUint32(o + 12, cdLen, true); dv.setUint32(o + 16, 4, true);
+    return out;
+  }
+  var MB = 1048576;
+  await C('F23b zip com razão de compressão absurda', new File([zipFalso([{ c: 1000, u: 50 * MB }])], 'bomba.xlsx'), /grande demais/i);
+  await C('F23c zip com soma acima de 60 MB', new File([zipFalso([{ c: 30 * MB, u: 40 * MB }, { c: 30 * MB, u: 40 * MB }])], 'soma.xlsx'), /grande demais/i);
+  await C('F23d zip com mais de 2.000 entradas', new File([zipFalso(Array.apply(null, Array(2001)).map(function () { return { c: 10, u: 10 }; }))], 'muitas.xlsx'), /grande demais/i);
   var docx = xl([{ a: [['x']] }]);
   await C('F25 outro tipo de zip (ex.: .docx) renomeado .xlsx', new File([new Uint8Array([80, 75, 3, 4, 20, 0, 0, 0, 8, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30])], 'e.xlsx'), /ler|Excel|CSV|vazio/i);
   // protegido por senha (container OLE/CFB cifrado ou xlsx "EncryptedPackage"): assinatura OLE com conteúdo inválido

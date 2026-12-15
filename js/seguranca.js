@@ -116,7 +116,7 @@
   function limparFunc(f, W, usados, contador) {
     var N = 7 * W, i;
     var id = texto(ler(f, 'id'), 40).replace(/[^A-Za-z0-9_-]/g, '');
-    if (!id || usados[id] === 1) {
+    if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype' || usados[id] === 1) {
       do { contador.n++; id = 'f' + contador.n; } while (usados[id] === 1);
     }
     usados[id] = 1;
@@ -210,7 +210,7 @@
       });
     }
 
-    var fl = ler(raw, 'funcionarios'), lista = [], usados = {}, contador = { n: 0 };
+    var fl = ler(raw, 'funcionarios'), lista = [], usados = Object.create(null), contador = { n: 0 };
     if (ehArr(fl)) {
       itens(fl, limites.funcionarios).forEach(function (f) {
         if (ehObj(f)) {
@@ -288,7 +288,9 @@
     catch (e) { return false; }
   }
 
-  function senhaOk(s) { return typeof s === 'string' && s.length >= 4 && s.length <= 128; }
+  var SENHA_MIN = 8;   // só para cifrar; arquivo antigo com senha curta continua abrindo
+  function senhaOk(s) { return typeof s === 'string' && s.length >= SENHA_MIN && s.length <= 128; }
+  function senhaAbre(s) { return typeof s === 'string' && s.length >= 1 && s.length <= 128; }
 
   function derivar(senha, sal, iter) {
     var enc = new TextEncoder().encode(senha.normalize('NFC'));
@@ -301,7 +303,7 @@
   function cifrar(sim, senha) {
     return Promise.resolve().then(function () {
       if (!temCripto()) throw erro('Este navegador não permite proteger com senha');
-      if (!senhaOk(senha)) throw erro('A senha deve ter de 4 a 128 caracteres', 'senha-invalida');
+      if (!senhaOk(senha)) throw erro('A senha deve ter de 8 a 128 caracteres', 'senha-invalida');
       var limpa = limpar(sim);
       if (!limpa) throw erro('Dados inválidos');
       var sal = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
@@ -334,7 +336,7 @@
       try { env = envelope(textoOuObj); } catch (e) { env = null; }
       if (!env) throw erro('Arquivo inválido');
       if (!temCripto()) throw erro('Este navegador não permite proteger com senha');
-      if (!senhaOk(senha)) throw erro('Senha incorreta', 'senha');
+      if (!senhaAbre(senha)) throw erro('Senha incorreta', 'senha');
       return derivar(senha, env.sal, env.iter).then(function (chave) {
         return crypto.subtle.decrypt({ name: 'AES-GCM', iv: env.iv }, chave, env.dados);
       }).then(function (claro) {

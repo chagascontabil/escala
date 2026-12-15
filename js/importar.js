@@ -1324,6 +1324,24 @@
     if (eocd < 0) return msg;
     var dv = new DataView(buf), n = dv.getUint16(eocd + 10, true), off = dv.getUint32(eocd + 16, true);
     if (n < 1 || off + 46 > b.length || dv.getUint32(off, true) !== 0x02014b50) return msg;
+    return zipPesado(b, dv, n, off);
+  }
+  /* bomba de descompressão: soma os tamanhos declarados no diretório central antes de abrir (limites: 60 MB, 2.000 entradas, razão 200 acima de 5 MB; Zip64 recusado) */
+  function zipPesado(b, dv, n, off) {
+    var grande = 'Arquivo grande demais para ler com segurança.', ilegivel = 'Arquivo corrompido — salve de novo como Excel (.xlsx) ou CSV';
+    if (n > 2000) return grande;
+    if (n === 0xFFFF || off === 0xFFFFFFFF) return grande;
+    var soma = 0;
+    for (var k = 0; k < n; k++) {
+      if (off + 46 > b.length || dv.getUint32(off, true) !== 0x02014b50) return ilegivel;
+      var cs = dv.getUint32(off + 20, true), us = dv.getUint32(off + 24, true);
+      var nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+      if (cs === 0xFFFFFFFF || us === 0xFFFFFFFF) return grande;
+      if (us > 5 * 1048576 && us / Math.max(cs, 1) > 200) return grande;
+      soma += us;
+      if (soma > 60 * 1048576) return grande;
+      off += 46 + nl + el + cl;
+    }
     return null;
   }
   function tipoPeloConteudo(buf) {

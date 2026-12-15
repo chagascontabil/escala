@@ -69,6 +69,16 @@
     sim.funcionarios[2]._lote = 'abc';
     return sim;
   }
+  teste('limpar: id __proto__/constructor/prototype é trocado e ids ficam únicos', function () {
+    var sim = M.novaSim();
+    sim.funcionarios = ['__proto__', 'constructor', 'prototype', '__proto__', 'ok'].map(function (id, i) { var f = M.novoFunc({ nome: 'P' + i }); f.id = id; return f; });
+    var l = S.limpar(sim), ids = l.funcionarios.map(function (f) { return f.id; }), vistos = {};
+    ids.forEach(function (id) {
+      verdade(['__proto__', 'constructor', 'prototype'].indexOf(id) < 0, 'id reservado ' + id);
+      verdade(!Object.prototype.hasOwnProperty.call(vistos, id), 'id repetido ' + id); vistos[id] = 1;
+    });
+    igual(ids.indexOf('ok') >= 0, true, 'id normal preservado');
+  });
   teste('limpar: ida e volta idempotente e motor idêntico', function () {
     var sim = simCompleta(), l1 = S.limpar(sim), l2 = S.limpar(l1);
     verdade(l1 && l1 !== sim, 'sim nova');
@@ -242,45 +252,47 @@
       });
     }],
     ['cripto: senha errada ou ausente', function () {
-      return S.cifrar(simCompleta(), 'certa1').then(function (txt) {
+      return S.cifrar(simCompleta(), 'certa123').then(function (txt) {
         return Promise.all([rejeita(S.decifrar(txt, 'errada'), 'Senha incorreta', 'senha'),
           rejeita(S.decifrar(txt, ''), 'Senha incorreta', 'senha'), rejeita(S.decifrar(txt), 'Senha incorreta', 'senha')]);
       });
     }],
     ['cripto: dado adulterado é rejeitado', function () {
-      return S.cifrar(simCompleta(), 'certa1').then(function (txt) {
+      return S.cifrar(simCompleta(), 'certa123').then(function (txt) {
         var env = JSON.parse(txt), d = env.dados, i = 10;
         env.dados = d.slice(0, i) + (d.charAt(i) === 'A' ? 'B' : 'A') + d.slice(i + 1);
         var env2 = JSON.parse(txt); env2.iv = env2.iv.charAt(0) === 'A' ? 'B' + env2.iv.slice(1) : 'A' + env2.iv.slice(1);
-        return Promise.all([rejeita(S.decifrar(env, 'certa1'), 'Senha incorreta', 'senha'), rejeita(S.decifrar(env2, 'certa1'), 'Senha incorreta', 'senha')]);
+        return Promise.all([rejeita(S.decifrar(env, 'certa123'), 'Senha incorreta', 'senha'), rejeita(S.decifrar(env2, 'certa123'), 'Senha incorreta', 'senha')]);
       });
     }],
     ['cripto: envelope inválido', function () {
-      return S.cifrar(simCompleta(), 'certa1').then(function (txt) {
+      return S.cifrar(simCompleta(), 'certa123').then(function (txt) {
         var base = JSON.parse(txt), casos = [null, 'x', '{}', '[]', 5, { escala: 1 }];
         function com(k, v) { var o = JSON.parse(txt); o[k] = v; return o; }
         casos.push(com('iter', 5), com('iter', 99999), com('iter', 2000001), com('iter', '310000'), com('sal', 'AAAA'), com('iv', 'AAAA'),
           com('dados', 'AAAA'), com('dados', '!!!!'), com('kdf', 'x'), com('cifrado', false), com('escala', 2), com('dados', 7));
-        return Promise.all(casos.map(function (c) { return rejeita(S.decifrar(c, 'certa1'), 'Arquivo inválido'); }));
+        return Promise.all(casos.map(function (c) { return rejeita(S.decifrar(c, 'certa123'), 'Arquivo inválido'); }));
       });
     }],
     ['cripto: dois cifrar da mesma sim diferem', function () {
       var sim = simCompleta();
-      return Promise.all([S.cifrar(sim, 'senha1'), S.cifrar(sim, 'senha1')]).then(function (r) {
+      return Promise.all([S.cifrar(sim, 'senha123'), S.cifrar(sim, 'senha123')]).then(function (r) {
         var a = JSON.parse(r[0]), b = JSON.parse(r[1]);
         verdade(a.sal !== b.sal && a.iv !== b.iv && a.dados !== b.dados, 'sal/iv/dados repetidos');
       });
     }],
-    ['cripto: senha fora de 4..128 e sim inválida', function () {
-      return Promise.all([rejeita(S.cifrar(simCompleta(), 'abc'), 'A senha deve ter de 4 a 128 caracteres'),
-        rejeita(S.cifrar(simCompleta(), repete('a', 129)), 'A senha deve ter de 4 a 128 caracteres'),
-        rejeita(S.cifrar(simCompleta(), 12345), 'A senha deve ter de 4 a 128 caracteres'),
-        rejeita(S.cifrar(null, 'senha1'), 'Dados inválidos'),
+    ['cripto: senha fora de 8..128 e sim inválida', function () {
+      return Promise.all([rejeita(S.cifrar(simCompleta(), 'abc'), 'A senha deve ter de 8 a 128 caracteres'),
+        rejeita(S.cifrar(simCompleta(), 'abcdefg'), 'A senha deve ter de 8 a 128 caracteres'),
+        S.cifrar(simCompleta(), 'abcdefgh'),
+        rejeita(S.cifrar(simCompleta(), repete('a', 129)), 'A senha deve ter de 8 a 128 caracteres'),
+        rejeita(S.cifrar(simCompleta(), 12345), 'A senha deve ter de 8 a 128 caracteres'),
+        rejeita(S.cifrar(null, 'senha123'), 'Dados inválidos'),
         S.cifrar(simCompleta(), repete('é', 128)).then(function (t) { return S.decifrar(t, repete('é', 128)); })]);
     }],
     ['cripto: sim grande (300 funcionários) faz ida e volta', function () {
       var sim = M.novaSim(); for (var i = 0; i < 300; i++) sim.funcionarios.push(M.novoFunc({ nome: 'Pessoa ' + i, salario: 1500 + i }));
-      return S.cifrar(sim, 'senha1').then(function (t) { return S.decifrar(t, 'senha1'); }).then(function (r) {
+      return S.cifrar(sim, 'senha123').then(function (t) { return S.decifrar(t, 'senha123'); }).then(function (r) {
         igual(r.funcionarios.length, 300); igual(r.funcionarios[299].nome, 'Pessoa 299');
       });
     }]

@@ -5,12 +5,8 @@
 var E = window.Escala || {};
 var M = E.motor;
 var LIM = { funcionarios: 300, nome: 80, texto: 60, empresa: 100, salarioMax: 1000000 };
-var S = E.seguranca || {
-  limites: LIM,
-  texto: function (v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, max || 100); },
-  limpar: function (o) { return o && typeof o === 'object' && o.empresa && o.config && Array.isArray(o.funcionarios) ? o : null; }
-};
-if (S.limites) { LIM.funcionarios = S.limites.funcionarios || 300; LIM.salarioMax = S.limites.salarioMax || 1000000; }
+var S = E.seguranca;   // sem Escala.seguranca o app não inicia (falha fechada; ver init)
+if (S && S.limites) { LIM.funcionarios = S.limites.funcionarios || 300; LIM.salarioMax = S.limites.salarioMax || 1000000; }
 function T(v, max) { return S.texto(v, max); }
 
 /* ============================== utilitários ============================== */
@@ -91,7 +87,7 @@ var cache = { val: null, res: null, s40: null };
 
 var ultSalvo = null;
 var salvarAgora = function () {
-  if (!sim) return;
+  if (!sim || ui.semGravar) return;
   // simulação vazia: não guarda nada (e remove o que houver)
   if (!sim.funcionarios.length && !(sim.empresa && sim.empresa.nome)) { ultSalvo = null; lsDel('escala.sim'); return; }
   var corpo = JSON.stringify({ sim: sim, ext: ext });
@@ -104,7 +100,7 @@ var salvarAgora = function () {
 
 /* ---- histórico local: uma simulação por empresa (nome + CNPJ), até 20 ---- */
 var hist = { lista: null };
-var HIST_MAX = 20, HIST_DIAS = 30 * 86400000;
+var HIST_MAX = 20, HIST_DIAS = 30 * 86400000, DIAS_GUARDA = Math.round(HIST_DIAS / 86400000);
 function histChave(s) {
   var e = s.empresa || {};
   return T(String(e.nome || '').toLowerCase(), 100) + '|' + String(e.cnpj || '').replace(/\D/g, '');
@@ -128,6 +124,16 @@ function histLer() {
   } catch (e) { console.error(e); out = []; }
   hist.lista = out;
   return out;
+}
+/* tira do aparelho, já ao abrir a página, os itens do histórico vencidos (30 dias) */
+function expirarHist() {
+  try {
+    var raw = lsGet('escala.historico'); if (raw == null) return;
+    var n = 0; try { var arr = JSON.parse(raw); n = Array.isArray(arr) ? Math.min(arr.length, HIST_MAX) : -1; } catch (e) { n = -1; }
+    var l = histLer();
+    if (!l.length) lsDel('escala.historico');
+    else if (n !== l.length) histEscrever();
+  } catch (e) { /* ok */ }
 }
 function histEscrever() {
   var l = hist.lista || [];
@@ -216,7 +222,7 @@ function carregar() {
     if (raw.length > 8000000) throw new Error('grande');
     var o = JSON.parse(raw);
     if (!o || typeof o !== 'object' || !o.sim) throw new Error('formato');
-    if (typeof o.ts === 'number' && Date.now() - o.ts > 30 * 86400000) { lsDel('escala.sim'); return false; }
+    if (typeof o.ts === 'number' && Date.now() - o.ts > HIST_DIAS) { lsDel('escala.sim'); return false; }
     var l = S.limpar(o.sim);
     if (!l) throw new Error('irrecuperável');
     sim = l;
@@ -520,7 +526,7 @@ function render1() {
       '<button type="button" class="ini-sec" data-act="modelo">' + IC.baixar + '<span><b>Baixar modelo</b><small>Planilha para preencher</small></span></button>' +
       '<button type="button" class="ini-sec ini-anexo" id="drop" data-act="importar">' + IC.clipe + '<span><b>Anexar lista</b><small>Excel, CSV, PDF ou Word</small></span></button></div>' +
       '<button type="button" class="link ini-ex" data-act="exemplo">Ver exemplo</button>' +
-      '<em class="priv">' + IC.cadeado + 'Seus dados ficam só neste aparelho.</em></div>' +
+      '<em class="priv">' + IC.cadeado + 'Seus dados ficam só neste aparelho. <button type="button" class="link" data-act="m-priv">Saiba mais</button></em></div>' +
       (temH ? '<div class="card hist-card"><div class="hist-cab"><h2>Continuar</h2></div>' + histListaHTML() + '</div>' : '') + '</section>';
   }
   var h = '<section class="estreito"><div class="lista-topo"><h1 class="tit">Equipe</h1><span class="cont" id="cont">' + contador() + '</span></div>' +
@@ -1596,7 +1602,7 @@ function abrirMenu(anchor) {
   m.className = 'menu';
   m.innerHTML = '<button type="button" role="menuitem" class="m-nova" data-act="m-nova">' + IC.mais + ' Nova simulação</button>' + (histLer().length ? '<button type="button" role="menuitem" data-act="m-hist">Minhas simulações</button>' : '') + '<button type="button" role="menuitem" data-act="m-abrir">Abrir arquivo</button><button type="button" role="menuitem" data-act="m-salvar">Salvar arquivo</button>' +
     (ext.passo === 3 && typeof (E.exportar || {}).arquivoExcel === 'function' ? '<button type="button" role="menuitem" class="so-cel" data-act="enviar">Enviar ao escritório</button>' : '') +
-    (ext.passo === 3 && typeof (E.exportar || {}).dominio === 'function' ? '<button type="button" role="menuitem" data-act="m-dominio">Planilha para a contabilidade</button>' : '') + '<button type="button" role="menuitem" data-act="m-ajuda">Como usar</button><button type="button" role="menuitem" data-act="m-base">Base legal</button><hr class="m-sep"><button type="button" role="menuitem" class="m-apagar" data-act="m-apagar">' + IC.lixo + ' Apagar meus dados</button>';
+    (ext.passo === 3 && typeof (E.exportar || {}).dominio === 'function' ? '<button type="button" role="menuitem" data-act="m-dominio">Planilha para a contabilidade</button>' : '') + '<button type="button" role="menuitem" data-act="m-ajuda">Como usar</button><button type="button" role="menuitem" data-act="m-priv">Privacidade</button><button type="button" role="menuitem" data-act="m-base">Base legal</button><hr class="m-sep"><button type="button" role="menuitem" class="m-apagar" data-act="m-apagar">' + IC.lixo + ' Apagar meus dados</button>';
   posMenu(anchor);
   var b = m.querySelector('button'); if (b) b.focus();
 }
@@ -1629,6 +1635,26 @@ function abrirBase() {
       return '<li>' + (ok ? '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">' + esc(f.nome) + '</a>' : '<span>' + esc(f && f.nome) + '</span>') + (f && f.lido ? ' <small>lido em ' + esc(f.lido) + '</small>' : '') + '</li>';
     }).join('') + '</ul>' + (pend ? '<p class="pendente">' + esc(pend) + '</p>' : '') + '</div>';
   d.hidden = false; ui.dlgFn = null;
+  var b = d.querySelector('.x'); if (b) b.focus();
+}
+/* ---- Privacidade (LGPD, Lei 13.709/2018, arts. 6º, 9º, 18 e 41) ---- */
+function abrirPrivacidade() {
+  var of = escritorio(), d = $('#dlg');
+  var itens = [
+    ['O que você informa', 'nomes, cargos, horários e, se quiser, salários; e se a pessoa é mulher ou menor de 18 anos, porque a lei muda a escala nesses casos.'],
+    ['Para quê', 'só para montar e conferir a escala.'],
+    ['Onde fica', 'só neste aparelho, no seu navegador. Nada é enviado à Chagas Contábil nem a terceiros.'],
+    ['Por quanto tempo', 'até você apagar. Some sozinho após ' + DIAS_GUARDA + ' dias sem uso.'],
+    ['Compartilhamento', 'só se você mesmo enviar o relatório (por e-mail, por exemplo).'],
+    ['Seus direitos', 'você consulta, corrige e apaga tudo aqui mesmo, a qualquer momento (LGPD, art. 18).'],
+    ['Acesso ao site', 'a hospedagem registra dados técnicos de conexão, como o endereço IP, como em qualquer site.']
+  ];
+  var cont = '<li><b>Contato</b> ' + esc(of.nome) + (of.email ? ' · <a href="mailto:' + esc(of.email) + '">' + esc(of.email) + '</a>' : '') + '</li>';
+  d.innerHTML = '<div class="dlg base priv-dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="conf-cab"><h2 id="dlg-t">Privacidade</h2><button type="button" class="x" data-act="dlg-nao" aria-label="Fechar">×</button></div>' +
+    '<ul class="priv-lista">' + itens.map(function (i) { return '<li><b>' + esc(i[0]) + '</b> ' + esc(i[1]) + '</li>'; }).join('') + cont + '</ul>' +
+    '<div class="priv-rod"><button type="button" class="btn pri perigo" data-act="m-apagar">' + IC.lixo + ' Apagar meus dados</button>' +
+    '<a class="link" href="https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm" target="_blank" rel="noopener noreferrer">Lei 13.709/2018 (LGPD)</a></div></div>';
+  d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
   var b = d.querySelector('.x'); if (b) b.focus();
 }
 function novaSimulacao() {
@@ -1679,8 +1705,8 @@ function pedirSenha(file, errou) {
 function pedirSalvar(erro) {
   var d = $('#dlg');
   d.innerHTML = '<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Salvar arquivo</h2>' +
-    '<label class="rot-in">Senha (opcional)<input type="password" id="sv-senha" class="in" maxlength="100" autocomplete="new-password"></label>' +
-    (erro ? '<p class="erro-txt" role="alert">Use 4 ou mais caracteres.</p>' : '') +
+    '<label class="rot-in">Senha (opcional, mín. 8 caracteres)<input type="password" id="sv-senha" class="in" maxlength="100" autocomplete="new-password"></label>' +
+    (erro ? '<p class="erro-txt" role="alert">Use 8 ou mais caracteres.</p>' : '') +
     '<div class="dlg-ac"><button type="button" class="btn" data-act="dlg-nao">Cancelar</button><button type="button" class="btn pri" data-act="sv-ok">Salvar</button></div></div>';
   d.hidden = false;
   var i = $('#sv-senha'); if (i) i.focus();
@@ -1786,7 +1812,7 @@ function onClick(ev) {
     case 'sv-ok': {
       var sv = $('#sv-senha'), sn = sv ? sv.value : '';
       if (sv) sv.value = '';
-      if (sn && sn.length < 4) { sn = ''; pedirSalvar(true); break; }
+      if (sn && sn.length < 8) { sn = ''; pedirSalvar(true); break; }
       fecharDlg();
       var snh = sn; sn = '';
       if (snh && E.exportar.salvar.length < 2) { toast('Proteção por senha indisponível nesta versão.'); break; }
@@ -1882,6 +1908,7 @@ function onClick(ev) {
     case 'lim40': if (sim.config.horas !== 40) { sim.config.horas = 40; gerarTudo(); } break;
     case 'limacordo': sim.config.acordoColetivo = true; avisoAcordo(); gerarTudo({ leve: true }); break;
     case 'm-base': fecharMenu(); abrirBase(); break;
+    case 'm-priv': fecharMenu(); abrirPrivacidade(); break;
     case 'gerar': if (diasAbertos()) ir(3); break;
 
     // passo 3
@@ -2118,7 +2145,7 @@ function onDrop(ev) {
 
 /* ============================== tutorial e dicas ============================== */
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function lsDel(k) { try { localStorage.removeItem(k); } catch (e) { /* ok */ } }
+function lsDel(k) { if (ui.semGravar) return; try { localStorage.removeItem(k); } catch (e) { /* ok */ } }
 /* apagar meus dados: tira tudo de 'escala.*', menos as marcas de "já vi" (não são dados pessoais) */
 function lsLimparTudo() {
   try {
@@ -2129,7 +2156,7 @@ function lsLimparTudo() {
   } catch (e) { /* ok */ }
   hist.lista = null; ui.histId = null; ui.reforcoN = 0;
 }
-function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+function lsSet(k, v) { if (ui.semGravar) return false; try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 /* marca de "já vi": localStorage e, como reserva, sessionStorage (navegador sem armazenamento local) */
 function vistoGet(k) {
   if (lsGet(k)) return true;
@@ -2304,12 +2331,14 @@ function guard(fn) {
   };
 }
 function init() {
-  if (!M || !M.novaSim || !M.gerar || !M.validar) {
+  if (E.bloqueado) return;   // página dentro de moldura de outro site (ver erros.js)
+  if (!M || !M.novaSim || !M.gerar || !M.validar || !S || typeof S.limpar !== 'function' || typeof S.texto !== 'function') {
     $('#main').innerHTML = '<section class="estreito"><div class="card centro"><strong>Não foi possível carregar o simulador.</strong><span>Atualize a página. Se continuar, avise o escritório.</span></div></section>';
     return;
   }
   window.__aoErro = function () { if (ui.emRender) mostrarRecuperacao(); };
   if (!carregar()) sim = M.novaSim();
+  expirarHist();
   document.addEventListener('click', guard(onClick));
   document.addEventListener('toggle', function (e) { var d = e.target; if (d.dataset && d.dataset.sec) ui.sec[d.dataset.sec] = d.open; }, true);
   document.addEventListener('input', guard(onInput));
@@ -2333,6 +2362,7 @@ function init() {
   var forcaTut = q.get('tutorial') === '1';
   ui.semTut = !!pDemo && !forcaTut;
   ui.semHist = !!pDemo;
+  ui.semGravar = !!pDemo;   // modo demonstração: nada é gravado no aparelho
   var tc = $('#tut');
   tc.addEventListener('touchstart', function (e) { ui.tx = e.changedTouches[0].clientX; }, { passive: true });
   tc.addEventListener('touchend', function (e) { var dx = e.changedTouches[0].clientX - (ui.tx || 0); if (Math.abs(dx) > 50 && ui.tut) tutIr(dx < 0 ? 1 : -1); }, { passive: true });
