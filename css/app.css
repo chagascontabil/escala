@@ -804,7 +804,8 @@ button.selo-av { border: 0; min-height: 40px; cursor: pointer; }
 
 .reforco { margin-top: 12px; padding: 10px 14px; background: var(--fundo); border: 1.5px dashed var(--linha); border-radius: 12px; font-size: 13px; color: var(--petroleo); display: flex; flex-direction: column; gap: 8px; }
 .rf-l1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.rf-l1 .rf-modo small { display: none; }
+.rf-l1 .rf-modo small { font-size: 0; display: inline-flex; }   /* no cartão some o rótulo, fica só o "?" */
+.rf-l1 .rf-modo small .aj-q { margin-left: 0; font-size: 13px; font-weight: 700; line-height: 1; }
 .rf-l2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rf-rot { flex: 1 1 220px; font-size: 12px; }
 .rf-n { flex: 1 1 auto; color: var(--marinho); font-size: 14px; }

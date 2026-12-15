@@ -465,11 +465,12 @@ function ajudaBtn(k) {
 }
 function abrirAjuda(k) {
   var f = AJUDA[k]; if (!f) return;
-  var o = f(), d = $('#dlg');
+  var o = f(), d = $('#dlg'), volta = !d.hidden && d.querySelector('.dlg.ref') ? 'reforco' : null;
+  d.classList.remove('grande');
   d.innerHTML = '<div class="dlg ajuda" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">' + esc(o.t) + '</h2>' +
     o.l.map(function (x) { return '<p>' + esc(x) + '</p>'; }).join('') +
     '<div class="dlg-ac"><button type="button" class="btn pri" data-act="dlg-nao">Entendi</button></div></div>';
-  d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
+  d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null; ui.aposAjuda = volta;
   var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
 }
 function parNS(act, on, extra) {
@@ -1613,7 +1614,11 @@ function confirmar(titulo, texto, ok, fn, perigo) {
   d.hidden = false; ui.dlgFn = fn;
   var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
 }
-function fecharDlg() { var d = $('#dlg'); d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); d.classList.remove('sheet'); ui.dlgFn = null; ui.histDlg = false; }
+function fecharDlg() {
+  var d = $('#dlg'), volta = ui.aposAjuda; ui.aposAjuda = null;
+  d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); d.classList.remove('sheet'); ui.dlgFn = null; ui.histDlg = false;
+  if (volta === 'reforco') abrirReforco();
+}
 function abrirBase() {
   var fs = (E.leis && Array.isArray(E.leis.fontes)) ? E.leis.fontes : [], pend = (E.leis && typeof E.leis.pendente === 'string') ? E.leis.pendente : '';
   var d = $('#dlg');
@@ -1745,7 +1750,7 @@ function onClick(ev) {
   }
   if (t.id === 'dlg' && !t.hidden) { if (ui.conf) fecharConf(); else { ui.pfile = null; fecharDlg(); } return; }
   var m = $('#menu');
-  if (!m.hidden && !t.closest('#menu') && !t.closest('[data-act="menu"]') && !t.closest('[data-act="ajustes"]')) m.hidden = true;
+  if (!m.hidden && !t.closest('#menu') && !t.closest('[data-act="menu"]') && !t.closest('[data-act="ajustes"]') && !t.closest('.dlg.ajuda')) m.hidden = true;
   if (t.closest('#drop')) { $('#arq').click(); return; }
   var cl = t.closest('tr[data-conf-lin]');
   if (cl && ui.conf) { ui.conf.mapa.cabecalho = +cl.dataset.confLin; renderConf(); return; }
