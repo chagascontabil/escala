@@ -86,6 +86,7 @@
   }
   var LET = 'A-Za-zÀ-ÖØ-öø-ÿ';
   var RE_NOME = new RegExp('^[' + LET + "][" + LET + "'’.,\\- ]*$");
+  var RE_ALNUM = new RegExp('[0-9' + LET + ']');
   var RE_NAOLETRA = new RegExp('[^' + LET + ']', 'g');
   function nomeValido(s, minPalavras) {
     s = txt(s);
@@ -102,6 +103,53 @@
     if (/^[\d.\-\/\s,:]+$/.test(s) || s.indexOf('@') >= 0) return false;
     if (parseData(s)) return false;
     return true;
+  }
+
+  /* ---------- detector de "isto não é nome de pessoa" ---------- */
+  var MESES_DET = 'janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez';
+  var RE_DATA1 = /(^|[^\d])\d{1,2}[\/.]\d{1,2}([\/.]\d{2,4})?($|[^\d])/;
+  var RE_DATA2 = /(^|[^\d])\d{4}-\d{2}-\d{2}($|[^\d])/;
+  var RE_DATA3 = new RegExp('(^|[^\\d])\\d{1,2} de (' + MESES_DET + ')($|[^a-z])');
+  var RE_DATA4 = new RegExp('(^|[^a-z])(' + MESES_DET + ')[\\/.\\-]\\d{2,4}($|[^\\d])');
+  var RE_HORA = /(^|[^\d])(\d{1,2}:\d{2}|\d{1,2} ?h( ?\d{2}( ?min)?)?|\d{1,3} ?(horas?|hrs?|hs))($|[^a-z\d])/;
+  var DIAS_DET = { seg: 1, segunda: 1, ter: 1, terca: 1, qua: 1, quarta: 1, qui: 1, quinta: 1, sex: 1, sexta: 1, sab: 1, sabado: 1, dom: 1, domingo: 1, feira: 1 };
+  var MES_SET = {}; MESES_DET.split('|').forEach(function (x) { MES_SET[x] = 1; });
+  delete MES_SET.marco;   // 'Marco' é nome; só 'março' com acento é mês
+  var LIGA_DET = { s: 1, de: 1, da: 1, do: 1, das: 1, dos: 1, e: 1, a: 1, o: 1, ate: 1, para: 1, por: 1, em: 1, ao: 1, na: 1, no: 1 };
+  var FORTES_DET = {};
+  ('total subtotal pagina pag cnpj cpf empresa razao relatorio emitido emissao assinatura observacao observacoes sistema listagem folha funcionarios colaboradores empregados totais resumo legenda').split(' ').forEach(function (w) { FORTES_DET[w] = 1; });
+  var ROTULOS_DET = {};
+  ('total subtotal pagina pag cnpj cpf empresa razao social funcionario funcionarios colaborador colaboradores empregado empregados nome completo cargo funcao setor departamento salario admissao horario entrada saida intervalo almoco retorno folga folgas jornada escala turno periodo assinatura observacao observacoes data dia semana mes relatorio emitido emissao sistema rg matricula codigo cod sexo nascimento ltda me epp eireli dsr repouso feriado trabalho lista listagem relacao quadro horas hora').split(' ').forEach(function (w) { ROTULOS_DET[w] = 1; });
+  function nomeSuspeito(texto) {
+    var s0 = txt(texto), s = txt(limpaCodigo(s0));
+    if (!s) return 'curto';
+    if (s.length > 80 || s.split(/\s+/).length > 8) return 'longo';
+    var n = s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), temMarco = /março/i.test(s);
+    var tokens = n.split(/[^a-z0-9]+/).filter(Boolean), i, soDia = tokens.length > 0, achouDia = false;
+    // limpaCodigo come o 8 de '8h24' e o 44 de '44h': data e hora também se testam no texto original
+    var n0 = s0.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    if (n0 !== n && RE_HORA.test(n0)) return 'hora';
+    // data
+    if (RE_DATA1.test(n) || RE_DATA2.test(n) || RE_DATA3.test(n) || RE_DATA4.test(n)) return 'data';
+    for (i = 0; i < tokens.length; i++) {
+      var t = tokens[i];
+      if (DIAS_DET[t] || MES_SET[t] || (t === 'marco' && temMarco)) achouDia = true;
+      else if (!LIGA_DET[t]) { soDia = false; break; }
+    }
+    if (soDia && achouDia) return 'data';
+    if (RE_HORA.test(n)) return 'hora';
+    // título / rótulo
+    if (s.indexOf('@') >= 0) return 'titulo';
+    if (/:\s*$/.test(s) || /^[^:]{1,40}:\s*\S/.test(s)) return 'titulo';
+    var util = tokens.filter(function (x) { return !LIGA_DET[x] && !/^\d+$/.test(x); });
+    if (tokens.length && FORTES_DET[tokens[0]]) return 'titulo';
+    if (util.length && util.every(function (x) { return ROTULOS_DET[x] || DIAS_DET[x] || MES_SET[x]; })) return 'titulo';
+    // número: 2+ dígitos (CPF, CNPJ, valor) ou R$
+    var dig = n.replace(/\D/g, '');
+    if (dig.length >= 2 || /r\$/.test(n)) return 'numero';
+    var letras = s.match(new RegExp('[' + LET + ']', 'g'));
+    if (!letras || letras.length < 2) return 'curto';
+    return '';
   }
   // tira código/matrícula/CBO embutido: '000123 - MARIA', '5211-10 - Vendedor', 'MARIA (123)'
   function limpaCodigo(s) {
@@ -404,7 +452,7 @@
   function processa(m, ini, col, ext, o) {
     o = o || {};
     var minPal = o.minPal || 1, hdr = o.hdr || null;
-    var linhas = [], c = { ign: 0, deslig: 0, cand: 0, ok: 0, horista: 0 }, vistos = {}, grupoAtual = null, secDem = false, ultimaPessoa = -1;
+    var linhas = [], susp = [], c = { ign: 0, deslig: 0, cand: 0, ok: 0, horista: 0 }, vistos = {}, grupoAtual = null, secDem = false, ultimaPessoa = -1;
     var nomeCab = hdr && col.nome != null ? sem(hdr[col.nome]) : null;
     var horasCab = null;
     if (hdr && col.horas != null) {
@@ -427,8 +475,12 @@
         if (/^(funcionarios?|empregados?|colaboradores?|relacao de|lista de)?\s*(demitid|desligad|rescindid|inativ)/.test(tl) && tl.length < 60) { secDem = true; continue; }
         if (secDem && /^(funcionarios?|empregados?|colaboradores?|relacao de|lista de)?\s*(ativ|em atividade)/.test(tl)) { secDem = false; continue; }
       }
-      if (RE_RUIDO.test(primeira)) continue;
       var nomeRaw = col.nome != null ? txt(r[col.nome]) : '';
+      if (RE_RUIDO.test(primeira)) {
+        // rodapé/total/título dentro da área de dados: não é pessoa, mas fica registrado como suspeita
+        if ((o.frouxo || o.explicito) && nomeRaw && RE_ALNUM.test(nomeRaw)) susp.push({ nome: nomeRaw, cargo: null, grupo: null, salario: null, mulher: null, menor: null, horasSemanais: null, turno: null, motivo: nomeSuspeito(nomeRaw) || 'titulo' });
+        continue;
+      }
       if (ext.sobrenome != null && nomeRaw && txt(r[ext.sobrenome])) nomeRaw += ' ' + txt(r[ext.sobrenome]);
       // registro em duas linhas: "Cargo: X  Salário: Y" logo abaixo da pessoa
       var pares = paresDe(texto);
@@ -450,7 +502,9 @@
       nomeRaw = limpaCodigo(nomeRaw);
       if (secDem) { if (nomeFrouxo(nomeRaw)) { c.deslig++; c.ok++; } continue; }
       c.cand++;
-      if (!(o.frouxo ? nomeFrouxo(nomeRaw) : nomeValido(nomeRaw, minPal)) || (o.heur && RE_EMP.test(norm(nomeRaw)))) { c.ign++; continue; }
+      var mot = RE_ALNUM.test(nomeRaw) ? nomeSuspeito(nomeRaw) : '';   // só traços/pontuação (separador de relatório): ignora sem alarde
+      if (mot && !(o.frouxo || o.explicito) && !nomeValido(nomeRaw, minPal)) mot = '';   // sem coluna apontada: o que não parece nome é só ignorado, como antes
+      if (!mot && (!(o.frouxo ? nomeFrouxo(nomeRaw) : nomeValido(nomeRaw, minPal)) || (o.heur && RE_EMP.test(norm(nomeRaw))))) { c.ign++; continue; }
 
       var dem = false;
       if (ext.dem != null) {
@@ -496,7 +550,7 @@
       if (!grp && !temGrupoCol && grupoAtual) grp = bonitoTexto(grupoAtual);
       else if (!grp && grupoAtual) grp = bonitoTexto(grupoAtual);
       var pessoa = {
-        nome: bonito(nomeRaw),
+        nome: mot ? nomeRaw : bonito(nomeRaw),
         cargo: cargo,
         grupo: grp,
         salario: sal,
@@ -507,21 +561,25 @@
       };
       // rótulos embutidos na própria linha (ex.: "Cargo: X" em outra célula)
       pares.forEach(function (p) { if (p.campo !== 'nome') preenche(pessoa, p.campo, p.valor); });
+      if (mot) { pessoa.motivo = mot; susp.push(pessoa); continue; }
       linhas.push(pessoa);
       ultimaPessoa = i;
       c.ok++;
     }
-    return { linhas: linhas, c: c };
+    return { linhas: linhas, susp: susp, c: c };
   }
 
   function finaliza(m, ini, col, ext, o, mp, explicito, extraAviso) {
     o.explicito = explicito;
-    var r = processa(m, ini, col, ext, o), c = r.c, linhas = r.linhas, avisos = [];
+    var r = processa(m, ini, col, ext, o), c = r.c, linhas = r.linhas, avisos = [], L = lim();
+    var susp = r.susp.slice(0, 200).map(function (p) {
+      p.nome = T(p.nome, L.nome); p.cargo = p.cargo ? (T(p.cargo, L.texto) || null) : null; p.grupo = p.grupo ? (T(p.grupo, L.texto) || null) : null;
+      return p;
+    });
     if (extraAviso) avisos.push(extraAviso);
     if (!linhas.length) {
-      return { linhas: [], avisos: ['Não encontrei os nomes neste arquivo'], mapa: mp, confianca: 'baixa' };
+      return { linhas: [], suspeitas: susp, avisos: ['Não encontrei os nomes neste arquivo'], mapa: mp, confianca: 'baixa' };
     }
-    var L = lim();
     if (linhas.length > L.funcionarios) { linhas = linhas.slice(0, L.funcionarios); avisos.push('Mais de ' + L.funcionarios + ' pessoas — importei as ' + L.funcionarios + ' primeiras'); }
     linhas.forEach(function (p) {
       p.nome = T(p.nome, L.nome);
@@ -539,7 +597,9 @@
     if (c.deslig) avisos.push(c.deslig + ' ' + (c.deslig === 1 ? 'desligado ignorado' : 'desligados ignorados'));
     if (c.ign) avisos.push(c.ign + ' ' + (c.ign === 1 ? 'linha ignorada' : 'linhas ignoradas'));
     var ratio = c.cand ? c.ok / c.cand : 0;
-    return { linhas: linhas, avisos: avisos, mapa: mp, confianca: ratio < 0.6 ? 'baixa' : 'alta', _ratio: ratio };
+    var fraca = susp.length >= 2 && susp.length >= 0.3 * (linhas.length + susp.length);
+    if (susp.length) avisos.push(susp.length + (susp.length === 1 ? ' linha não parece nome de pessoa' : ' linhas não parecem nome de pessoa'));
+    return { linhas: linhas, suspeitas: susp, avisos: avisos, mapa: mp, confianca: (ratio < 0.6 || fraca) ? 'baixa' : 'alta', _ratio: ratio, _fraca: fraca };
   }
 
   /* ---------- heurística sem títulos ---------- */
@@ -745,7 +805,7 @@
     var col = {}, ext = {};
     ordem.forEach(function (f, k) { if (CAMPOS_CONTA.indexOf(f) >= 0) col[f] = k; else ext[f] = k; });
     var res = finaliza(m2, 0, col, ext, { minPal: 1 }, { cabecalho: -1, colunas: {} }, true, null);
-    if (res.linhas.length) res.confianca = 'alta';
+    if (res.linhas.length && !res._fraca) res.confianca = 'alta';
     return res;
   }
 
@@ -1075,7 +1135,7 @@
   }
   function matrizEspecial(m) { return blocosParaMatriz(m) || gradeParaMatriz(m); }
 
-  function limpaSaida(r) { delete r._ratio; return r; }
+  function limpaSaida(r) { delete r._ratio; delete r._fraca; if (!r.suspeitas) r.suspeitas = []; return r; }
   // 'COLABORADOR/FUNÇÃO' numa coluna só, com 'NOME / CARGO' em cada linha: separa em duas colunas
   function separaNomeCargo(m) {
     for (var r = 0; r < Math.min(m.length, 15); r++) {
@@ -1134,6 +1194,7 @@
         if (r3.linhas.length) { r3.confianca = 'baixa'; r3.avisos.unshift('Só encontrei os nomes — preencha o resto na tabela'); r = r3; }
       }
     }
+    if (!r.linhas.length && !(r.suspeitas && r.suspeitas.length) && a.suspeitas && a.suspeitas.length) r.suspeitas = a.suspeitas;
     return limpaSaida(r);
   }
 
@@ -1268,7 +1329,7 @@
       }
     }
     return {
-      linhas: r.linhas, avisos: r.avisos, mapa: r.mapa, confianca: r.confianca,
+      linhas: r.linhas, suspeitas: r.suspeitas || [], avisos: r.avisos, mapa: r.mapa, confianca: r.confianca,
       bruto: {
         abas: abas.map(function (a) { return { nome: a.nome, matriz: a.bruta }; }),
         aba: melhor, mapa: r.mapa, confianca: r.confianca
@@ -1911,6 +1972,7 @@
     tabela: tabela,
     modelo: modelo,
     campos: CAMPOS,
+    nomeSuspeito: nomeSuspeito,
     _cfg: CFG,
     _csv: parseCsv,
     _pdfItens: tabelaPdf,

@@ -181,6 +181,7 @@ function histAbrir(id) {
   ext = { passo: 3, max: 3, presetId: null, presetManual: false, sujo: false, sig: '', gerou: true };
   for (var k in h.ext) ext[k] = h.ext[k];
   ext.passo = 3; ext.max = 3; ext.gerou = true; ext.sujo = false;
+  if (pendSusp().length) ext.passo = 1;
   ui.painel = null; ui.reforcoN = 0; ui.histOculto = false; ui.histId = h.id; cache = { val: null, res: null, s40: null };
   ext.sig = calcSig();
   if (precisaGerar()) { sincGrupos(); aplicarJornada(); gerarSim(); }
@@ -353,6 +354,23 @@ function prepararEscala() {
   }
   ext.gerou = true;
 }
+/* ---- nomes que não parecem de pessoa (rede de segurança; Escala.importar.nomeSuspeito) ---- */
+function suspeito(t) {
+  try { return E.importar && typeof E.importar.nomeSuspeito === 'function' ? (E.importar.nomeSuspeito(String(t == null ? '' : t)) || '') : ''; } catch (e) { return ''; }
+}
+function pendSusp() {
+  var c = ui.certos || (ui.certos = {});
+  return sim.funcionarios.filter(function (f) { return temNome(f) && suspeito(f.nome) && c[f.id] !== f.nome; });
+}
+function suspHTML() {
+  var n = pendSusp().length;
+  return n ? '<div class="faixa susp" role="alert"><span class="fx-t">' + (n === 1 ? '1 nome não parece de pessoa.' : n + ' nomes não parecem de pessoas.') + '</span><div class="chips"><button type="button" class="btn mini" data-act="susp-rem">Remover</button><button type="button" class="btn mini" data-act="susp-ok">Estão certos</button></div></div>' : '';
+}
+function avisaSusp() {
+  var b = $('#susp-box'); if (!b) return;
+  b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  var f = b.firstChild; if (f) { f.classList.add('pisca'); setTimeout(function () { f.classList.remove('pisca'); }, 1800); }
+}
 function limparEquipe() {
   sim.funcionarios = sim.funcionarios.filter(temNome);
 }
@@ -365,6 +383,7 @@ function podeIr(p) {
   return tem && ext.max >= 3;
 }
 function ir(p) {
+  if (ext.passo === 1 && p !== 1 && pendSusp().length) { avisaSusp(); return; }
   if (ext.passo === 1 && p !== 1) limparEquipe();
   if (p !== 1 && !sim.funcionarios.length) { toast('Adicione ao menos uma pessoa.'); return; }
   if (p === 2) ui.horDiff = horariosDiferem();
@@ -534,7 +553,7 @@ function render1() {
     '<div class="links-linha"><button type="button" class="btn mini" data-act="importar">' + IC.clipe + ' Anexar lista</button>' +
     '<button type="button" class="btn mini" data-act="modelo">' + IC.baixar + ' Baixar modelo</button>' +
     (ui.ultimo && ui.ultimo.bruto ? '<button type="button" class="link" data-act="conf-abrir">Colunas erradas? Ajustar</button>' : '') + '</div>' +
-    '<div class="card lista" data-drop><div class="lin cab" aria-hidden="true"><span>Nome</span><span>Cargo</span><span class="dir">Salário</span><span></span></div>' +
+    '<div id="susp-box">' + suspHTML() + '</div><div class="card lista" data-drop><div class="lin cab" aria-hidden="true"><span>Nome</span><span>Cargo</span><span class="dir">Salário</span><span></span></div>' +
     '<div id="lista">' + fs.map(linha1).join('') + '</div>' +
     (fs.length >= LIM.funcionarios ? '<button type="button" class="add" disabled>máx. ' + LIM.funcionarios + '</button>' : '<button type="button" class="add" data-act="add">+ Adicionar pessoa</button>') + '</div>' +
     '<datalist id="cargos">' + cargosDigitados().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
@@ -552,7 +571,7 @@ function contador() {
 }
 function linha1(f) {
   return '<div class="lin" data-id="' + esc(f.id) + '">' +
-    '<input class="in nome" data-k="nome" maxlength="80" value="' + esc(f.nome) + '" placeholder="Nome" aria-label="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
+    '<input class="in nome' + (temNome(f) && suspeito(f.nome) && !(ui.certos && ui.certos[f.id] === f.nome) ? ' susp' : '') + '" data-k="nome" maxlength="80" value="' + esc(f.nome) + '" placeholder="Nome" aria-label="Nome" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
     '<input class="in cargo" data-k="cargo" maxlength="60" value="' + esc(f.cargo) + '" placeholder="Cargo" aria-label="Cargo" list="cargos" autocomplete="off" autocapitalize="words" enterkeyhint="next">' +
     '<label class="salw"><span aria-hidden="true">R$</span><input class="in sal" data-k="salario" inputmode="decimal" enterkeyhint="done" autocomplete="off" value="' + (f.salario > 0 ? num2(f.salario) : '') + '" placeholder="opcional" aria-label="Salário em reais"></label>' +
     '<button type="button" class="x" data-act="rem" aria-label="Remover ' + esc(f.nome || 'pessoa') + '">×</button></div>';
@@ -562,6 +581,13 @@ function atualizaEstado1() {
   var tn = sim.funcionarios.some(temNome);
   var b = $('#continuar'); if (b) b.disabled = !tn;
   var fl = $('#falta'); if (fl) fl.hidden = tn;
+  var sb = $('#susp-box'); if (sb) {
+    sb.innerHTML = suspHTML();
+    $$('.lin[data-id]').forEach(function (l) {
+      var f = byId(l.dataset.id), nm = l.querySelector('.nome');
+      if (f && nm) nm.classList.toggle('susp', temNome(f) && !!suspeito(f.nome) && !(ui.certos && ui.certos[f.id] === f.nome));
+    });
+  }
   acoesBase();
 }
 /* linha de ações logo acima do rodapé: só aparece quando há algo guardado */
@@ -649,19 +675,47 @@ function importarArquivo(file) {
     var linhas = (r && r.linhas) || [], av = (r && r.avisos) || [], br = r && r.bruto;
     ui.lote = (ui.lote || 0) + 1;
     ui.ultimo = br ? { bruto: br, lote: ui.lote } : null;
-    if (br && (br.confianca === 'baixa' || !linhas.length)) { render(false); abrirConf(); return; }
-    adicionarLinhas(linhas, ui.lote);
     render(false);
-    var nt = ui.nota && !av.length ? ui.nota + ' ' : ''; ui.nota = '';
-    if (!linhas.length) toast(nt + 'Não encontrei ninguém nesse arquivo.' + (av[0] ? ' ' + av[0] : ''), 5000);
-    else if (av.length) toast(nt + av.slice(0, 2).join(' · ') + (av.length > 2 ? ' (+' + (av.length - 2) + ')' : ''), 6000);
-    else toast(nt + plural(linhas.length, 'pessoa lida', 'pessoas lidas') + '.');
-    agendarSalvar();
+    if (!linhas.length) {
+      if (br) { abrirConf(); return; }
+      toast('Não encontrei ninguém nesse arquivo.' + (av[0] ? ' ' + av[0] : ''), 5000); return;
+    }
+    ui.imp = { linhas: linhas.slice(), susp: ((r && r.suspeitas) || []).slice(), lote: ui.lote, ver: false, tem: !!br };
+    abrirImp();
   }, function (e) {
     console.error(e);
     ui.lendo = false; render(false);
     toast(T((e && e.message) || 'Não consegui ler esse arquivo.', 160), 6000);
   });
+}
+
+/* ---- confirmação da importação: "Estes são os funcionários?" ---- */
+function abrirImp() {
+  var m = ui.imp, d = $('#dlg'); if (!m) return;
+  var n = m.linhas.length, h = '<div class="dlg imp" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Estes são os funcionários?</h2><ul class="imp-lista">';
+  m.linhas.slice(0, 8).forEach(function (l) { h += '<li><b>' + esc(T(l.nome, LIM.nome)) + '</b>' + (l.cargo ? ' <small>' + esc(T(l.cargo, LIM.texto)) + '</small>' : '') + '</li>'; });
+  h += '</ul>' + (n > 8 ? '<p class="imp-mais">e mais ' + (n - 8) + '</p>' : '');
+  if (m.susp.length) {
+    h += '<div class="imp-susp"><span>' + (m.susp.length === 1 ? '1 linha ficou de fora (não parece nome).' : m.susp.length + ' linhas ficaram de fora (não parecem nomes).') + '</span> <button type="button" class="link" data-act="imp-ver">' + (m.ver ? 'ocultar' : 'ver') + '</button>';
+    if (m.ver) {
+      h += '<ul class="imp-fora">' + m.susp.slice(0, 30).map(function (s, i) {
+        var tx = [s.nome, s.cargo, s.grupo].filter(function (x) { return x != null && String(x) !== ''; }).join(' · ');
+        return '<li><span>' + esc(T(tx, 60)) + '</span><button type="button" class="btn mini" data-act="imp-inc" data-i="' + i + '">incluir</button></li>';
+      }).join('') + '</ul>';
+    }
+    h += '</div>';
+  }
+  h += '<div class="dlg-ac">' + (m.tem ? '<button type="button" class="btn" data-act="imp-ajustar">Não, ajustar</button>' : '<button type="button" class="btn" data-act="dlg-nao">Cancelar</button>') +
+    '<button type="button" class="btn pri" data-act="imp-sim">Sim, importar ' + n + '</button></div></div>';
+  d.innerHTML = h; d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
+  var b = d.querySelector('[data-act="imp-sim"]'); if (b) b.focus();
+}
+function importarConfirmado() {
+  var m = ui.imp; ui.imp = null; if (!m) return;
+  fecharDlg();
+  adicionarLinhas(m.linhas, m.lote); render(false);
+  var nt = ui.nota ? ui.nota + ' ' : ''; ui.nota = '';
+  toast(nt + plural(m.linhas.length, 'pessoa importada', 'pessoas importadas') + '.'); agendarSalvar();
 }
 
 /* ---- conferência de colunas ---- */
@@ -680,7 +734,7 @@ function renderConf() {
   var c = ui.conf, d = $('#dlg'), br = ui.ultimo.bruto, mz = confMatriz(), campos = camposImp();
   var res = { linhas: [] };
   try { res = E.importar.tabela(mz, c.mapa) || res; } catch (e) { console.error(e); }
-  c.n = (res.linhas || []).length; c.res = res;
+  c.n = (res.linhas || []).length; c.res = res; c.fora = (res.suspeitas || []).length;
   var cab = c.mapa.cabecalho, ini = Math.max(0, (cab >= 0 ? cab : 0) - 2), fim = Math.min(mz.length, ini + 12), ncol = 0, i, j;
   for (i = ini; i < fim; i++) ncol = Math.max(ncol, (mz[i] || []).length);
   ncol = Math.min(ncol, 16);
@@ -698,12 +752,13 @@ function renderConf() {
   h += '</tr></thead><tbody>';
   for (i = ini; i < fim; i++) {
     h += '<tr data-conf-lin="' + i + '"' + (i === cab ? ' class="cab"' : '') + '>';
-    for (j = 0; j < ncol; j++) h += '<td title="' + esc((mz[i] || [])[j]) + '">' + esc((mz[i] || [])[j]) + '</td>';
+    for (j = 0; j < ncol; j++) h += '<td' + (j === c.mapa.colunas.nome && i > cab && String((mz[i] || [])[j] == null ? '' : (mz[i] || [])[j]).trim() && suspeito((mz[i] || [])[j]) ? ' class="susp"' : '') + ' title="' + esc((mz[i] || [])[j]) + '">' + esc((mz[i] || [])[j]) + '</td>';
     h += '</tr>';
   }
   h += '</tbody></table></div>';
-  var ok = c.mapa.colunas.nome != null && c.n > 0;
-  h += '<div class="conf-rod"><span class="conf-n">' + plural(c.n, 'pessoa encontrada', 'pessoas encontradas') + '</span><div class="dlg-ac"><button type="button" class="btn" data-act="conf-cancel">Cancelar</button>' +
+  var ruim = c.mapa.colunas.nome != null && (c.n === 0 || (c.fora > 0 && c.fora * 2 >= c.n + c.fora));
+  var ok = c.mapa.colunas.nome != null && c.n > 0 && !ruim;
+  h += '<div class="conf-rod"><span class="conf-n' + (ruim ? ' susp' : '') + '">' + (ruim ? 'Esta coluna não tem nomes de pessoas. Toque na coluna dos nomes.' : plural(c.n, 'pessoa', 'pessoas') + (c.fora ? ' · ' + plural(c.fora, 'linha', 'linhas') + ' de fora' : '')) + '</span><div class="dlg-ac"><button type="button" class="btn" data-act="conf-cancel">Cancelar</button>' +
     '<button type="button" class="btn pri" data-act="conf-ok"' + (ok ? '' : ' disabled') + '>Importar ' + plural(c.n, 'pessoa', 'pessoas') + '</button></div></div></div>';
   var rolX = 0, rolY = 0, tb = $('.conf-tab', d); if (tb) { rolX = tb.scrollLeft; rolY = tb.scrollTop; }
   d.innerHTML = h; d.hidden = false; ui.dlgFn = null; d.classList.add('grande');
@@ -1612,6 +1667,7 @@ function confirmar(titulo, texto, ok, fn, perigo) {
   var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
 }
 function fecharDlg() {
+  ui.imp = null;
   var d = $('#dlg'), volta = ui.aposAjuda; ui.aposAjuda = null;
   d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); d.classList.remove('sheet'); ui.dlgFn = null; ui.histDlg = false;
   if (volta === 'reforco') abrirReforco();
@@ -1672,6 +1728,7 @@ function abrirJson(file, senha) {
     ext.sujo = false; ext.sig = calcSig();
     if (precisaGerar()) { sincGrupos(); aplicarJornada(); gerarSim(); }
     ext.gerou = tem; ext.max = tem ? 3 : 1; ext.passo = tem ? 3 : 1;
+    if (pendSusp().length) ext.passo = 1;
     ui.horDiff = horariosDiferem();
     render(false); window.scrollTo(0, 0); salvarAgora();
     toast('Arquivo aberto.');
@@ -1907,6 +1964,12 @@ function onClick(ev) {
       else if (v === 'auto' && manual()) confirmar('Refazer a escala automaticamente?', 'Os horários digitados serão descartados.', 'Refazer', voltarAuto);
       break;
     case 'conf-abrir': abrirConf(); break;
+    case 'imp-ver': if (ui.imp) { ui.imp.ver = !ui.imp.ver; abrirImp(); } break;
+    case 'imp-inc': if (ui.imp) { var sx = ui.imp.susp.splice(+el.dataset.i, 1)[0]; if (sx) { delete sx.motivo; ui.imp.linhas.push(sx); } abrirImp(); } break;
+    case 'imp-sim': importarConfirmado(); break;
+    case 'imp-ajustar': ui.imp = null; fecharDlg(); abrirConf(); break;
+    case 'susp-rem': { var ps = pendSusp(); sim.funcionarios = sim.funcionarios.filter(function (f) { return ps.indexOf(f) < 0; }); ext.sujo = true; render(true); agendarSalvar(); break; }
+    case 'susp-ok': { var cz = ui.certos || (ui.certos = {}); pendSusp().forEach(function (f) { cz[f.id] = f.nome; }); atualizaEstado1(); break; }
     case 'conf-cancel': fecharConf(); break;
     case 'conf-aba':
       ui.conf.aba = +v;
@@ -1914,7 +1977,7 @@ function onClick(ev) {
       renderConf(); break;
     case 'conf-sem': { var m0 = ui.ultimo.bruto.mapa; ui.conf.mapa.cabecalho = ui.conf.mapa.cabecalho === -1 ? (m0 && m0.cabecalho >= 0 ? m0.cabecalho : 0) : -1; renderConf(); break; }
     case 'conf-ok':
-      if (ui.conf && ui.conf.n > 0 && ui.conf.mapa.colunas.nome != null) {
+      if (ui.conf && ui.conf.n > 0 && ui.conf.mapa.colunas.nome != null && !(ui.conf.fora > 0 && ui.conf.fora * 2 >= ui.conf.n + ui.conf.fora)) {
         var lin = ui.conf.res.linhas, lt = ui.conf.lote; fecharConf();
         adicionarLinhas(lin, lt); render(false); toast((ui.nota ? ui.nota + ' ' : '') + plural(lin.length, 'pessoa importada', 'pessoas importadas') + '.'); ui.nota = ''; agendarSalvar();
       }

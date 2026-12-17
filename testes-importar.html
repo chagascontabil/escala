@@ -456,11 +456,12 @@
     r = I.tabela(mx);
     eq('D auto sem títulos reconhecíveis => baixa', r.confianca, 'baixa');
     r = I.tabela(mx, { cabecalho: 1, colunas: { nome: 0, cargo: 1, salario: 2 } });
-    eq('D mapa explícito (nomes frouxos)', [nomes(r), r.linhas.map(function (l) { return l.salario; }), r.confianca], [['Zé', 'Maria 2', 'Pessoa 10'], [1518, 1600, 3000], 'alta']);
+    eq('D mapa explícito (nomes frouxos; o que não é nome vai para suspeitas)', [nomes(r), r.linhas.map(function (l) { return l.salario; }), r.confianca, r.suspeitas.map(function (x) { return x.motivo; })],
+      [['Zé', 'Maria 2'], [1518, 1600], 'baixa', ['numero', 'titulo', 'numero']]);
     r = I.tabela(mx, { cabecalho: 1, colunas: { cargo: 1 } });
     eq('D mapa sem nome => vazio', [r.linhas.length, r.confianca], [0, 'baixa']);
-    r = I.tabela([['Nome', 'Cargo'], ['Zé', 'Caixa'], ['Pessoa 10', 'Caixa']]);
-    eq('D título detectado aceita 1 palavra e dígitos', [nomes(r), r.confianca], [['Zé', 'Pessoa 10'], 'alta']);
+    r = I.tabela([['Nome', 'Cargo'], ['Zé', 'Caixa'], ['Pessoa 3', 'Caixa']]);
+    eq('D título detectado aceita 1 palavra e 1 dígito', [nomes(r), r.confianca], [['Zé', 'Pessoa 3'], 'alta']);
     r = I.tabela([['Nome', 'Cargo'], ['Ana Lima', 'Caixa'], ['1', 'x'], ['2', 'y'], ['3', 'z'], ['4', 'w']]);
     eq('D menos de 60% de aproveitamento => baixa', r.confianca, 'baixa');
     eq('D campos', I.campos.map(function (c) { return c.id; }).join(','), 'nome,cargo,grupo,salario,sexo,nascimento,horas,horario');
@@ -469,7 +470,7 @@
     var t0 = Date.now();
     try { await I.arquivo(new File([new Uint8Array(16 * 1024 * 1024)], 'grande.csv')); veri('S1 arquivo > 15 MB rejeita', false); }
     catch (e) { veri('S1 arquivo > 15 MB rejeita', /grande demais/.test(e.message)); }
-    var gr = [['Nome', 'Cargo']]; for (var g = 0; g < 6500; g++) gr.push(['Pessoa Numero ' + g, 'x']);
+    var gr = [['Nome', 'Cargo']]; for (var g = 0; g < 6500; g++) gr.push(['Pessoa Numero ' + String.fromCharCode(97 + g % 26) + String.fromCharCode(97 + Math.floor(g / 26) % 26) + String.fromCharCode(97 + Math.floor(g / 676)), 'x']);
     r = I.tabela(gr);
     veri('S2 limite de pessoas (300) + aviso', r.linhas.length === 300 && r.avisos.some(function (a) { return /Mais de 300 pessoas/.test(a); }), r.linhas.length + ' ' + JSON.stringify(r.avisos));
     var larga = ['Nome']; for (g = 0; g < 100; g++) larga.push('c' + g);

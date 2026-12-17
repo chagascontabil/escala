@@ -205,7 +205,7 @@ window.rodarDificeis = async function (ctx) {
   (function () { })();
   tabelaA.A++;
   var xg120 = await ler(um([['Nome', 'Salário'], [new Array(30).join('Abcdef ').trim().slice(0, 120), 1700], ['Ana Lima', 3200]]));
-  veri('A N nome com 120 caracteres é cortado em 80', !!xg120.r && xg120.r.linhas.length === 2 && xg120.r.linhas[0].nome.length <= 80 && xg120.r.linhas[1].nome === 'Ana Lima', xg120.e ? xg120.e.message : '');
+  veri('A N nome com 120 caracteres vai para suspeitas (longo), cortado em 80', !!xg120.r && xg120.r.linhas.length === 1 && xg120.r.linhas[0].nome === 'Ana Lima' && xg120.r.suspeitas.length === 1 && xg120.r.suspeitas[0].motivo === 'longo' && xg120.r.suspeitas[0].nome.length <= 80, xg120.e ? xg120.e.message : '');
   // perigosos: não podem quebrar nem virar fórmula/HTML ativo; aparecem como texto
   var PERIG = ['=CMD|\' /C calc\'!A0 Silva', '+SUM(1) Costa', '@x Souza', '<script>alert(1)</script> Silva', '"><img src=x onerror=alert(1)> Lima', 'Maria 😀 Silva'];
   for (var pi = 0; pi < PERIG.length; pi++) {
@@ -363,7 +363,7 @@ window.rodarDificeis = async function (ctx) {
   await C('P06 PDF truncado', new File([pdfTexto(pg).slice(0, 300)], 'folha.pdf'), /ler|PDF|imagem|Excel|CSV/i);
 
   /* ===================== B: conferência de colunas ===================== */
-  await B('B01 planilha sem pista nenhuma de nomes/colunas (códigos)', um([['001', 'XQ-12', '45'], ['002', 'XQ-13', '46'], ['003', 'XQ-14', '47']]), { cabecalho: -1, colunas: { nome: 1 } }, ['Xq-12', 'Xq-13', 'Xq-14']);
+  await B('B01 planilha sem pista nenhuma de nomes/colunas (códigos)', um([['001', 'XQ-12', '45'], ['002', 'XQ-13', '46'], ['003', 'XQ-14', '47']]), { cabecalho: -1, colunas: { nome: 1 } }, []);   // códigos 'XQ-12' não são nome nem com a coluna apontada: viram suspeitas
 
   /* ===================== GERADOR PSEUDOALEATÓRIO (semente fixa) ===================== */
   var seed = 20261216;
@@ -467,5 +467,60 @@ window.rodarDificeis = async function (ctx) {
   tabelaA.A += geradas;
   veri('A GERADOR: ' + geradas + ' combinações aleatórias (semente fixa) todas corretas', falhaGer === 0, falhaGer + ' falharam');
   detalhes.forEach(function (d) { log('   ' + d); });
+
+  /* ===================== 4. O QUE NÃO É PESSOA NÃO ENTRA COMO FUNCIONÁRIO (nomeSuspeito + suspeitas) ===================== */
+  var NS = I.nomeSuspeito;
+  ['Domingos Sávio', 'Maria Domingos', 'José Segundo', 'Ana Abril', 'Júlio César', 'Augusto Lima', 'Marco Antônio', 'Rosa Maio', 'Sebastião Março', 'Carlos Dias',
+    'Zé', 'Ana', "D'Ávila", 'Maria das Graças', 'João Paulo II', 'MARIA APARECIDA DA SILVA', 'Sr. João', '000123 - MARIA SOUZA', 'Maria Santos', 'Pedro Costa Lima', 'Marco', 'Dias', 'João Sexta'].forEach(function (n) {
+    tabelaA.A++;
+    veri('N nome válido: ' + n, NS(n) === '', NS(n));
+  });
+  [['14/12/2026', 'data'], ['14/12', 'data'], ['2026-12-14', 'data'], ['14 de dezembro', 'data'], ['dez/26', 'data'], ['Segunda-feira', 'data'], ['Seg a Sex', 'data'], ['Dezembro', 'data'],
+    ['08:00', 'hora'], ['8h24', 'hora'], ['07:00-16:00', 'hora'], ['08:00 às 18:00', 'hora'], ['44h', 'hora'], ['220 horas', 'hora'],
+    ['1.850,00', 'numero'], ['R$ 1850', 'numero'], ['123.456.789-09', 'numero'], ['12345678', 'numero'],
+    ['Total', 'titulo'], ['Subtotal', 'titulo'], ['Página 1 de 2', 'titulo'], ['CNPJ: 12.345.678/0001-90', 'titulo'], ['Funcionário(s)', 'titulo'], ['Nome', 'titulo'], ['Cargo/Função', 'titulo'],
+    ['Salário', 'titulo'], ['Horário de Almoço', 'titulo'], ['Folga', 'titulo'], ['Observação:', 'titulo'], ['Assinatura', 'titulo'], ['Relatório de empregados', 'titulo'],
+    ['A', 'curto'], ['-', 'curto'], ['', 'curto'], ['x'.repeat(81), 'longo'], ['um dois tres quatro cinco seis sete oito nove', 'longo']].forEach(function (p) {
+    tabelaA.A++;
+    veri('N suspeito (' + p[1] + '): ' + p[0].slice(0, 30), NS(p[0]) === p[1], 'obtido ' + NS(p[0]));
+  });
+  // coluna apontada como nome é a de horários: tudo vira suspeita, nenhuma linha, confiança baixa
+  var matH = [['Nome', 'Cargo', 'Horário'], ['Ana Lima', '08:00 às 18:00', '08:00 às 18:00'], ['Bia Souza', '08:00 às 18:00', '07:00-16:00'], ['Caio Dias', '09:00 às 17:00', '08:00 às 18:00']];
+  var rH = I.tabela(matH, { cabecalho: 0, colunas: { nome: 2, cargo: 1 } });
+  tabelaA.A++;
+  veri('A suspeitas: coluna de horários como nome', rH.linhas.length === 0 && rH.suspeitas.length === 3 && rH.suspeitas.every(function (x) { return x.motivo === 'hora'; }) && rH.confianca === 'baixa', JSON.stringify(rH).slice(0, 300));
+  // planilha mista: 10 pessoas + Total + data + Página
+  var mix = [['Nome', 'Cargo', 'Salário']];
+  ['Ana Lima', 'Bia Souza', 'Caio Dias', 'Duda Rocha', 'Eli Nunes', 'Fábio Costa', 'Gil Alves', 'Hugo Maia', 'Ivo Neri', 'Jana Reis'].forEach(function (n, k) { mix.push([n, 'Caixa', 1600 + k]); });
+  mix.push(['Total', '', 16045], ['14/12/2026', '', ''], ['Página 1 de 2', '', '']);
+  var rM = I.tabela(mix);
+  tabelaA.A++;
+  veri('A suspeitas: planilha mista (10 pessoas, 3 suspeitas, confiança alta)', rM.linhas.length === 10 && rM.suspeitas.length === 3 && rM.confianca === 'alta' && rM.suspeitas.every(function (x) { return x.nome && x.motivo; }), rM.linhas.length + '/' + rM.suspeitas.length + ' ' + rM.confianca);
+  veri('A suspeitas: sempre array', Array.isArray(I.tabela([['x']]).suspeitas) && Array.isArray(I.texto('Nome;Cargo\nAna Lima;Caixa\nBia Souza;Caixa\n').suspeitas));
+  // metade da lista é lixo: confiança baixa pela regra de 30%
+  var mix2 = [['Nome', 'Cargo'], ['Ana Lima', 'x'], ['Bia Souza', 'x'], ['Caio Dias', 'x'], ['08:00', 'x'], ['09:00', 'x'], ['10:00', 'x']];
+  var rM2 = I.tabela(mix2);
+  tabelaA.A++;
+  veri('A suspeitas: ≥30% suspeitas => baixa', rM2.linhas.length === 3 && rM2.suspeitas.length === 3 && rM2.confianca === 'baixa', rM2.confianca);
+  // grade/blocos do próprio sistema continuam sem suspeitas
+  var rG = I.tabela([['Funcionário', 'Cargo', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], ['Ana Teste', 'Caixa', 'T', 'T', 'F', 'T', 'T', 'T', 'F'], ['Bia Teste', 'Vendedora', 'T', 'F', 'T', 'T', 'T', 'F', 'T']]);
+  tabelaA.A++;
+  veri('A suspeitas: grade semanal sem suspeitas', rG.linhas.length === 2 && rG.suspeitas.length === 0, JSON.stringify(rG.suspeitas));
+  // arquivos da pasta exemplos/ (precisa de http): mesmas contagens de antes, nenhuma suspeita real
+  if (location.protocol.indexOf('http') === 0) {
+    var ex = [['equipe-exemplo.csv', 8, 0], ['relatorio-exemplo.pdf', 4, 0], ['relatorio-exemplo2.pdf', 4, 0], ['dificeis/01-relatorio-folha-com-cabecalho-e-totais.csv', 3, 0], ['dificeis/02-tabela-html-disfarcada-de-xls.xls', 3, 0],
+      ['dificeis/03-uma-pessoa-por-coluna.csv', 3, 0], ['dificeis/04-registro-em-duas-linhas.csv', 3, 0], ['dificeis/05-relatorio-matricial-largura-fixa.txt', 3, 1], ['dificeis/06-horista-salario-por-hora.csv', 3, 0],
+      ['dificeis/07-so-uma-lista-de-nomes.txt', 4, 0], ['dificeis/08-excel-xml-2003-com-ativos-e-demitidos.xls', 2, 0]];
+    for (var ei = 0; ei < ex.length; ei++) {
+      tabelaA.A++;
+      try {
+        var bl = await (await fetch('exemplos/' + ex[ei][0])).blob();
+        var re = await I.arquivo(new File([bl], ex[ei][0].split('/').pop()));
+        veri('A exemplos/' + ex[ei][0] + ': ' + ex[ei][1] + ' pessoas, ' + ex[ei][2] + ' suspeitas', re.linhas.length === ex[ei][1] && re.suspeitas.length === ex[ei][2] && re.linhas.every(function (l) { return NS(l.nome) === ''; }),
+          re.linhas.length + '/' + re.suspeitas.length + ' ' + re.suspeitas.map(function (x) { return x.nome; }).join('|'));
+      } catch (e) { veri('A exemplos/' + ex[ei][0], false, e.message); }
+    }
+  } else log('PULADO exemplos/ (sem http)');
+
   log('RESUMO por resultado esperado: A=' + tabelaA.A + ' B=' + tabelaA.B + ' C=' + tabelaA.C);
 };
