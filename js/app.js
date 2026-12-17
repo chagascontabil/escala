@@ -436,7 +436,8 @@ var AJUDA = {
       'É um combinado por escrito para trabalhar um pouco mais em alguns dias e menos em outros, sem hora extra. Pode ser feito com cada funcionário ou com o sindicato.',
       'Sim: o sistema pode usar dias de até 10h para fechar a semana (ex.: 4 dias de 9h + sábado de 4h).',
       'Não: nenhum dia passa de 8h' + (lim ? ' (8h24 nas 42h, por decisão do STF, até 15/12/2027)' : '') + '.',
-      'Não vale para atividade insalubre nem para menor de 18.'] };
+      'Não vale para atividade insalubre nem para menor de 18.',
+      'Se a convenção da sua categoria proibir o acordo individual, vale a convenção.'] };
   },
   folgasmedia: function () { return { t: 'Compensar folgas', l: [
     'Só vale se a convenção ou o acordo coletivo da categoria permitir.',
