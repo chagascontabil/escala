@@ -926,6 +926,13 @@ button.rf-chip { cursor: pointer; font-weight: 600; }
 .imp-fora li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .imp-fora li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .imp-fora .btn { min-height: 44px; flex: none; }
+.imp-fora li span { white-space: normal; overflow: visible; }
+.imp-lista.hor { gap: 8px; }
+.imp-lista.hor li { display: flex; flex-direction: column; gap: 1px; }
+.imp-lista.hor b { font-size: 17px; font-weight: 700; }
+.imp-sem { margin-top: 8px; font-size: 12px; color: var(--petroleo); }
+.lista-res { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--petroleo); }
+.lista-res small { font-size: 12px; opacity: .8; }
 .dlg.imp { width: min(440px, 100%); }
 .conf-tab td.susp { background: var(--aviso-bg); color: var(--aviso); }
 .conf-n.susp { color: var(--aviso); font-weight: 600; }

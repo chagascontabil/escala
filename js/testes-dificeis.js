@@ -484,6 +484,16 @@ window.rodarDificeis = async function (ctx) {
     tabelaA.A++;
     veri('N suspeito (' + p[1] + '): ' + p[0].slice(0, 30), NS(p[0]) === p[1], 'obtido ' + NS(p[0]));
   });
+  // horários da lista: plausível x suspeito (I.horarioSuspeito)
+  var HS = I.horarioSuspeito;
+  [[{ e: 480, si: 720, ri: 840, s: 1080 }, ''], [{ e: 420, si: 660, ri: 720, s: 920 }, ''], [{ e: 480, si: null, ri: null, s: 720 }, ''], [{ e: 820, si: 1050, ri: 1110, s: 1320 }, ''],
+    [{ e: 1320, si: null, ri: null, s: 1800 }, ''], [null, ''], [undefined, ''],
+    [{ e: 360, si: 720, ri: 780, s: 1200 }, 'longo'], [{ e: 480, si: null, ri: null, s: 1260 }, 'longo'], [{ e: 480, si: null, ri: null, s: 510 }, 'curto'],
+    [{ e: 600, si: null, ri: null, s: 540 }, 'ordem'], [{ e: 480, si: 900, ri: 840, s: 1080 }, 'ordem'], [{ e: 480, si: 720, ri: 1200, s: 1080 }, 'ordem'], [{ e: 480.5, si: null, ri: null, s: 900 }, 'ordem'], [{ e: 1500, si: null, ri: null, s: 1800 }, 'ordem'],
+    [{ e: 480, si: 720, ri: 725, s: 1080 }, 'intervalo'], [{ e: 360, si: 480, ri: 840, s: 1000 }, 'intervalo']].forEach(function (p, k) {
+    tabelaA.A++;
+    veri('H horarioSuspeito #' + k + ' (' + (p[1] || 'ok') + ')', HS(p[0]) === p[1], 'obtido ' + HS(p[0]));
+  });
   // coluna apontada como nome é a de horários: tudo vira suspeita, nenhuma linha, confiança baixa
   var matH = [['Nome', 'Cargo', 'Horário'], ['Ana Lima', '08:00 às 18:00', '08:00 às 18:00'], ['Bia Souza', '08:00 às 18:00', '07:00-16:00'], ['Caio Dias', '09:00 às 17:00', '08:00 às 18:00']];
   var rH = I.tabela(matH, { cabecalho: 0, colunas: { nome: 2, cargo: 1 } });

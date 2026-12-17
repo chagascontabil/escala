@@ -275,6 +275,36 @@ function calcSig() {
   return JSON.stringify([presetAtual().id, ext.presetManual, sim.empresa.funcionamento,
     sim.funcionarios.map(function (f) { return [f.id, f._turno || null, !!f._atualManual, f.turno || '']; }), listaTurnos(), ext.presetId === 'outra' ? ext.outra : null]);
 }
+/* horário da lista num dia curto (ex.: sábado até 12h): corta na hora em que a empresa fecha.
+   Nos demais dias o horário da lista vale inteiro — quem trabalha à tarde/noite não pode ser cortado pelo horário padrão da empresa. */
+function turnoNoDia(t, d) {
+  if (!t || !d || !d.aberto) return null;
+  var r = { e: t.e, si: t.si, ri: t.ri, s: t.s };
+  if (t.s > 1440 || !(d.fecha > t.e) || d.fecha >= t.s) return r;
+  var ns = d.fecha;
+  if (t.si != null && t.ri != null) {
+    if (ns <= t.si) { r.si = null; r.ri = null; r.s = ns; }
+    else if (ns <= t.ri) { r.s = t.si; r.si = null; r.ri = null; }
+    else r.s = ns;
+  } else r.s = ns;
+  return r.s - r.e > 0 ? r : null;
+}
+function diasDaLista(t) {
+  var ct = [];
+  try { ct = (typeof M.diasCurtos === 'function' && M.diasCurtos(sim)) || []; } catch (e) { ct = []; }
+  return sim.empresa.funcionamento.map(function (d, i) {
+    if (!d.aberto) return null;
+    return ct.indexOf(i) >= 0 ? turnoNoDia(t, d) : { e: t.e, si: t.si, ri: t.ri, s: t.s };
+  });
+}
+/* jornada de hoje que o passo 2 vai aplicar à pessoa (mesma regra de aplicarJornada, sem mexer no estado) */
+function jornadaDe(f) {
+  if (f._atualManual && Array.isArray(f.atual)) return f.atual;
+  var tn = listaTurnos().length ? (turnoDe(f) || listaTurnos()[0]) : null;
+  if (tn) return clone(tn.dias);
+  if (f._turno && !ext.presetManual) return diasDaLista(f._turno);
+  return clone(presetAtual().dias);
+}
 function aplicarJornada() {
   var sig = calcSig();
   if (sig === ext.sig) return;
@@ -284,14 +314,8 @@ function aplicarJornada() {
   sim.funcionarios.forEach(function (f) {
     if (f._atualManual) return;
     var tn = listaTurnos().length ? (turnoDe(f) || listaTurnos()[0]) : null;
-    if (tn) {
-      f.turno = tn.id;
-      f.atual = clone(tn.dias);
-    } else if (f._turno && !ext.presetManual) {
-      f.atual = sim.empresa.funcionamento.map(function (d) { return d.aberto ? clone(f._turno) : null; });
-    } else {
-      f.atual = clone(p.dias);
-    }
+    if (tn) f.turno = tn.id;
+    f.atual = jornadaDe(f);
     M.propostaInicial(sim, f);
   });
 }
@@ -371,6 +395,44 @@ function avisaSusp() {
   b.scrollIntoView({ block: 'center', behavior: 'smooth' });
   var f = b.firstChild; if (f) { f.classList.add('pisca'); setTimeout(function () { f.classList.remove('pisca'); }, 1800); }
 }
+/* ---- rede de segurança da jornada de hoje (passo 2): passa de 44h na semana ou não bate com as horas da lista ---- */
+function totalSemana(dias) {
+  var n = 0;
+  (dias || []).forEach(function (t) { if (t) { try { n += M.minutosTurno(t, sim).relogio; } catch (e) { /* ok */ } } });
+  return n;
+}
+function pendJorn() {
+  var a = [], b = [];
+  sim.funcionarios.forEach(function (f) {
+    if (!temNome(f)) return;
+    var tot = totalSemana(jornadaDe(f));
+    if (!tot) return;
+    if (tot > 2640) a.push({ f: f, tot: tot });
+    if (f._horas > 0 && Math.abs(tot - f._horas * 60) > 60) b.push({ f: f, tot: tot });
+  });
+  var sig = JSON.stringify([a.map(function (x) { return [x.f.id, x.tot]; }), b.map(function (x) { return [x.f.id, x.tot, x.f._horas]; })]);
+  return { a: a, b: b, sig: sig, pend: (a.length || b.length) && sig !== ui.jornOk };
+}
+function jornHTML() {
+  var p = pendJorn();
+  if (!p.pend) return '';
+  var t = [], naB = {};
+  p.b.forEach(function (x) { naB[x.f.id] = 1; });
+  var a = p.a.filter(function (x) { return !naB[x.f.id]; });   // quem já aparece na frase da lista não é repetido
+  if (a.length) {
+    var mx = Math.max.apply(null, a.map(function (x) { return x.tot; }));
+    t.push('A jornada de hoje de ' + (a.length === 1 ? esc(T(a[0].f.nome, 40)) : a.length + ' pessoas') + ' passa de 44h na semana (' + M.dur(mx) + ').');
+  }
+  if (p.b.length) {
+    t.push('A lista diz ' + M.dur(Math.round(p.b[0].f._horas * 60)) + ' por semana, mas os horários somam ' + M.dur(p.b[0].tot) + ' (' + plural(p.b.length, 'pessoa', 'pessoas') + ').');
+  }
+  return '<div class="faixa susp" role="alert"><span class="fx-t">' + t.join(' ') + '</span><div class="chips"><button type="button" class="btn mini" data-act="jorn-ok">Está certo</button></div></div>';
+}
+function avisaJorn() {
+  var b = $('#jorn-box'); if (!b || !b.firstChild) return;
+  b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  var f = b.firstChild; f.classList.add('pisca'); setTimeout(function () { f.classList.remove('pisca'); }, 1800);
+}
 function limparEquipe() {
   sim.funcionarios = sim.funcionarios.filter(temNome);
 }
@@ -386,6 +448,10 @@ function ir(p) {
   if (ext.passo === 1 && p !== 1 && pendSusp().length) { avisaSusp(); return; }
   if (ext.passo === 1 && p !== 1) limparEquipe();
   if (p !== 1 && !sim.funcionarios.length) { toast('Adicione ao menos uma pessoa.'); return; }
+  if (p === 3 && ext.passo !== 3 && pendJorn().pend) {
+    if (ext.passo === 2) { avisaJorn(); return; }
+    p = 2;
+  }
   if (p === 2) ui.horDiff = horariosDiferem();
   if (p === 3) {
     try { prepararEscala(); } catch (e) { console.error(e); toast('Não foi possível gerar a escala.'); return; }
@@ -616,6 +682,7 @@ function adicionarLinhas(linhas, lote) {
   linhas.forEach(function (l) {
     var f = criarFunc({ nome: T(l.nome, LIM.nome), cargo: T(l.cargo, LIM.texto), grupo: T(l.grupo, LIM.texto), salario: Math.max(0, Math.min(LIM.salarioMax, +l.salario || 0)), mulher: !!l.mulher, menor: !!l.menor });
     if (l.turno) f._turno = l.turno;
+    if (+l.horasSemanais > 0 && +l.horasSemanais <= 168) f._horas = +l.horasSemanais;
     if (l.grupo) f._gManual = true;
     if (lote) f._lote = lote;
     sim.funcionarios.push(f);
@@ -641,7 +708,7 @@ function turnosDosImportados() {
     if (usados[nome]) nome += ' ' + (usados[nome] + 1);
     usados[nome.split(' ')[0]] = (usados[nome.split(' ')[0]] || 0) + 1;
     mapa[k].id = 't' + (i + 1);
-    ts.push({ id: 't' + (i + 1), nome: nome, dias: sim.empresa.funcionamento.map(function (d) { return d.aberto ? { e: t.e, si: t.si, ri: t.ri, s: t.s } : null; }) });
+    ts.push({ id: 't' + (i + 1), nome: nome, dias: diasDaLista(t) });
   });
   sim.empresa.turnos = ts;
   sim.funcionarios.forEach(function (f) {
@@ -713,9 +780,79 @@ function abrirImp() {
 function importarConfirmado() {
   var m = ui.imp; ui.imp = null; if (!m) return;
   fecharDlg();
-  adicionarLinhas(m.linhas, m.lote); render(false);
+  concluirImport(m.linhas, m.lote);
+}
+function gravarImport(linhas, lote) {
+  adicionarLinhas(linhas, lote); render(false);
   var nt = ui.nota ? ui.nota + ' ' : ''; ui.nota = '';
-  toast(nt + plural(m.linhas.length, 'pessoa importada', 'pessoas importadas') + '.'); agendarSalvar();
+  toast(nt + plural(linhas.length, 'pessoa importada', 'pessoas importadas') + '.'); agendarSalvar();
+}
+/* depois de confirmar as pessoas: se a lista trouxe horários, confirma os horários também */
+function concluirImport(linhas, lote) {
+  if (linhas.some(function (l) { return l && l.turno; })) { ui.hor = { linhas: linhas.slice(), lote: lote, ver: false, inc: {} }; abrirHor(); return; }
+  gravarImport(linhas, lote);
+}
+
+/* ---- confirmação dos horários da lista: "Os horários estão certos?" ---- */
+function horSusp(t) {
+  try { return E.importar && typeof E.importar.horarioSuspeito === 'function' ? (E.importar.horarioSuspeito(t) || '') : ''; } catch (e) { return ''; }
+}
+function trabTurno(t) { return t.s - t.e - (t.si != null && t.ri != null ? t.ri - t.si : 0); }
+function horGrupos(m) {
+  var mapa = {}, gs = [];
+  m.linhas.forEach(function (l) {
+    if (!l || !l.turno) return;
+    var k = JSON.stringify([l.turno.e, l.turno.si, l.turno.ri, l.turno.s]);
+    if (!mapa[k]) { mapa[k] = { k: k, t: l.turno, ls: [], mot: horSusp(l.turno) }; gs.push(mapa[k]); }
+    mapa[k].ls.push(l);
+  });
+  gs.sort(function (a, b) { return a.t.e - b.t.e; });
+  return gs;
+}
+function horMotivo(g) {
+  return g.mot === 'longo' ? M.dur(Math.max(0, trabTurno(g.t))) + ' no dia' : g.mot === 'curto' ? 'menos de 1h' : g.mot === 'ordem' ? 'horas fora de ordem' : 'intervalo estranho';
+}
+function abrirHor() {
+  var m = ui.hor, d = $('#dlg'); if (!m) return;
+  var gs = horGrupos(m), ok = gs.filter(function (g) { return !g.mot || m.inc[g.k]; }), fora = gs.filter(function (g) { return g.mot && !m.inc[g.k]; });
+  var cobertas = 0; ok.forEach(function (g) { cobertas += g.ls.length; });
+  var sem = m.linhas.length - cobertas;
+  var h = '<div class="dlg imp" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Os horários estão certos?</h2>';
+  if (ok.length) {
+    h += '<ul class="imp-lista hor">';
+    ok.slice(0, 6).forEach(function (g) {
+      h += '<li><b>' + esc(turnoStr(g.t)) + '</b><small>' + esc(M.dur(Math.max(0, trabTurno(g.t)))) + ' por dia · ' + (g.ls.length === 1 ? esc(T(g.ls[0].nome, LIM.nome)) : g.ls.length + ' pessoas') + '</small></li>';
+    });
+    h += '</ul>' + (ok.length > 6 ? '<p class="imp-mais">e mais ' + (ok.length - 6) + (ok.length - 6 === 1 ? ' horário' : ' horários') + '</p>' : '');
+  }
+  if (fora.length) {
+    h += '<div class="imp-susp"><span>' + (fora.length === 1 ? '1 horário ficou de fora (' + esc(horMotivo(fora[0])) + ').' : fora.length + ' horários ficaram de fora.') + '</span> <button type="button" class="link" data-act="hor-ver">' + (m.ver ? 'ocultar' : 'ver') + '</button>';
+    if (m.ver) {
+      h += '<ul class="imp-fora">' + fora.slice(0, 30).map(function (g) {
+        return '<li><span>' + esc(turnoStr(g.t)) + ' · ' + esc(horMotivo(g)) + '</span><button type="button" class="btn mini" data-act="hor-inc" data-k="' + esc(g.k) + '">incluir</button></li>';
+      }).join('') + '</ul>';
+    }
+    h += '</div>';
+  }
+  if (sem > 0 && ok.length) h += '<p class="imp-sem">' + (sem === 1 ? '1 pessoa sem horário' : sem + ' pessoas sem horário') + ': você escolhe no próximo passo.</p>';
+  h += '<div class="dlg-ac">' + (ok.length ? '<button type="button" class="btn" data-act="hor-nao">Não, informo depois</button><button type="button" class="btn pri" data-act="hor-sim">Sim, usar</button>' :
+    '<button type="button" class="btn pri" data-act="hor-nao">Continuar sem horários</button>') + '</div></div>';
+  d.innerHTML = h; d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
+  var b = d.querySelector('.dlg-ac .pri'); if (b) b.focus();
+}
+function horConcluir(usar) {
+  var m = ui.hor; ui.hor = null; if (!m) return;
+  var aceitos = {};
+  if (usar) horGrupos(m).forEach(function (g) { if (!g.mot || m.inc[g.k]) aceitos[g.k] = 1; });
+  var linhas = m.linhas.map(function (l) {
+    if (!l || !l.turno) return l;
+    if (usar && aceitos[JSON.stringify([l.turno.e, l.turno.si, l.turno.ri, l.turno.s])]) return l;
+    var c = {}; for (var k in l) c[k] = l[k];
+    c.turno = null; c.horasSemanais = null;
+    return c;
+  });
+  fecharDlg();
+  gravarImport(linhas, m.lote);
 }
 
 /* ---- conferência de colunas ---- */
@@ -865,12 +1002,18 @@ function render2() {
   var fp = feriadosPer();
   if (fp.length) h += bloco('Abre nos feriados? <small class="etq">' + esc(fp.map(function (x) { return x.data; }).join(' e ')) + '</small>' + ajudaBtn('feriados'), feriadosSeg(), 'feri');
 
-  h += bloco('Como a equipe trabalha hoje?' + ajudaBtn('turnos'), '<div class="chips jor">' + M.presets.map(function (p) {
-    return '<button type="button" class="chip" data-act="preset" data-v="' + esc(p.id) + '" aria-pressed="' + (ext.presetId !== 'turnos' && presetAtual().id === p.id) + '">' + esc(p.nome) + '</button>';
+  var temLista = sim.funcionarios.some(function (f) { return temNome(f) && f._turno; });
+  var listaOn = temLista && !listaTurnos().length && !ext.presetManual;
+  h += bloco('Como a equipe trabalha hoje?' + ajudaBtn('turnos'), '<div class="chips jor">' +
+    (temLista ? '<button type="button" class="chip" data-act="preset" data-v="lista" aria-pressed="' + listaOn + '">Da lista</button>' : '') +
+    M.presets.map(function (p) {
+    return '<button type="button" class="chip" data-act="preset" data-v="' + esc(p.id) + '" aria-pressed="' + (!listaOn && ext.presetId !== 'turnos' && presetAtual().id === p.id) + '">' + esc(p.nome) + '</button>';
   }).join('') + '<button type="button" class="chip" data-act="preset" data-v="outra" aria-pressed="' + (ext.presetId === 'outra') + '">Outra</button>' +
     '<button type="button" class="chip" data-act="preset" data-v="turnos" aria-pressed="' + (ext.presetId === 'turnos') + '">Turnos diferentes</button></div>' +
+    (listaOn ? listaResumoHTML() : '') +
     (ext.presetId === 'outra' ? '<div class="outra">' + tabSem('pre', null) + '</div>' : '') +
     (ext.presetId === 'turnos' ? turnosHTML() : ''));
+  h += '<div id="jorn-box">' + jornHTML() + '</div>';
 
   if (nab >= 6) {
     var dcs = curtos();
@@ -894,6 +1037,38 @@ function render2() {
 
   h += '<div class="acao-fim"><button type="button" class="btn pri grande" data-act="gerar"' + (nab ? '' : ' disabled') + '>Ver a escala</button></div></section>';
   return h;
+}
+
+/* resumo do horário da lista em uso: 'seg a sex 08:00–18:00 · sáb 08:00–12:00 · 44h na semana' (um por horário distinto, até 3) */
+function resumoLista(t) {
+  var dias = diasDaLista(t), runs = [], i;
+  function hr(x) { return x ? fmt(x.e) + '–' + fmt(x.s) : ''; }
+  for (i = 0; i < 7; i++) {
+    if (!dias[i]) continue;
+    var ult = runs[runs.length - 1];
+    if (ult && ult.fim === i - 1 && ult.h === hr(dias[i])) ult.fim = i;
+    else runs.push({ ini: i, fim: i, h: hr(dias[i]) });
+  }
+  var nm = DIAS_CURTO.map(function (x) { return x.toLowerCase(); });
+  var txt = runs.map(function (r) {
+    var d = r.ini === r.fim ? nm[r.ini] : (r.fim === r.ini + 1 ? nm[r.ini] + ' e ' + nm[r.fim] : nm[r.ini] + ' a ' + nm[r.fim]);
+    return d + ' ' + r.h;
+  });
+  return txt.join(' · ') + (txt.length ? ' · ' : '') + M.dur(totalSemana(dias)) + ' na semana';
+}
+function listaResumoHTML() {
+  var mapa = {}, ks = [];
+  sim.funcionarios.forEach(function (f) {
+    if (!temNome(f) || !f._turno) return;
+    var k = JSON.stringify([f._turno.e, f._turno.si, f._turno.ri, f._turno.s]);
+    if (!mapa[k]) { mapa[k] = { t: f._turno, n: 0 }; ks.push(k); }
+    mapa[k].n++;
+  });
+  ks.sort(function (a, b) { return mapa[a].t.e - mapa[b].t.e; });
+  var h = '<ul class="lista-res">' + ks.slice(0, 3).map(function (k) {
+    return '<li>' + esc(resumoLista(mapa[k].t)) + (ks.length > 1 ? ' <small>' + plural(mapa[k].n, 'pessoa', 'pessoas') + '</small>' : '') + '</li>';
+  }).join('') + '</ul>';
+  return h + (ks.length > 3 ? '<p class="imp-mais">e mais ' + (ks.length - 3) + (ks.length - 3 === 1 ? ' horário' : ' horários') + '</p>' : '');
 }
 
 /* ---- turnos diferentes ---- */
@@ -1667,7 +1842,7 @@ function confirmar(titulo, texto, ok, fn, perigo) {
   var b = d.querySelector('[data-act="dlg-nao"]'); if (b) b.focus();
 }
 function fecharDlg() {
-  ui.imp = null;
+  ui.imp = null; ui.hor = null;
   var d = $('#dlg'), volta = ui.aposAjuda; ui.aposAjuda = null;
   d.hidden = true; d.innerHTML = ''; d.classList.remove('grande'); d.classList.remove('sheet'); ui.dlgFn = null; ui.histDlg = false;
   if (volta === 'reforco') abrirReforco();
@@ -1907,6 +2082,7 @@ function onClick(ev) {
       }
       ui.horDiff = !ui.horDiff; ext.sujo = true; render(true); break;
     case 'preset':
+      if (v === 'lista') { if (listaTurnos().length) desativarTurnos(); ext.presetId = null; ext.presetManual = false; ext.sujo = true; render(true); break; }
       if (v === 'turnos') ativarTurnos();
       else { if (listaTurnos().length) desativarTurnos(); ext.presetId = v; }
       ext.presetManual = true; ext.sujo = true; render(true); break;
@@ -1967,6 +2143,11 @@ function onClick(ev) {
     case 'imp-ver': if (ui.imp) { ui.imp.ver = !ui.imp.ver; abrirImp(); } break;
     case 'imp-inc': if (ui.imp) { var sx = ui.imp.susp.splice(+el.dataset.i, 1)[0]; if (sx) { delete sx.motivo; ui.imp.linhas.push(sx); } abrirImp(); } break;
     case 'imp-sim': importarConfirmado(); break;
+    case 'hor-ver': if (ui.hor) { ui.hor.ver = !ui.hor.ver; abrirHor(); } break;
+    case 'hor-inc': if (ui.hor) { ui.hor.inc[el.dataset.k] = true; abrirHor(); } break;
+    case 'hor-sim': horConcluir(true); break;
+    case 'hor-nao': horConcluir(false); break;
+    case 'jorn-ok': { var pj = pendJorn(); ui.jornOk = pj.sig; var jb = $('#jorn-box'); if (jb) jb.innerHTML = jornHTML(); break; }
     case 'imp-ajustar': ui.imp = null; fecharDlg(); abrirConf(); break;
     case 'susp-rem': { var ps = pendSusp(); sim.funcionarios = sim.funcionarios.filter(function (f) { return ps.indexOf(f) < 0; }); ext.sujo = true; render(true); agendarSalvar(); break; }
     case 'susp-ok': { var cz = ui.certos || (ui.certos = {}); pendSusp().forEach(function (f) { cz[f.id] = f.nome; }); atualizaEstado1(); break; }
@@ -1979,7 +2160,7 @@ function onClick(ev) {
     case 'conf-ok':
       if (ui.conf && ui.conf.n > 0 && ui.conf.mapa.colunas.nome != null && !(ui.conf.fora > 0 && ui.conf.fora * 2 >= ui.conf.n + ui.conf.fora)) {
         var lin = ui.conf.res.linhas, lt = ui.conf.lote; fecharConf();
-        adicionarLinhas(lin, lt); render(false); toast((ui.nota ? ui.nota + ' ' : '') + plural(lin.length, 'pessoa importada', 'pessoas importadas') + '.'); ui.nota = ''; agendarSalvar();
+        concluirImport(lin, lt);
       }
       break;
     case 'ts-copia': { var bx = el.closest('.tsem'); copiarLinha(el.dataset.ctx, bx.dataset.id ? byId(bx.dataset.id) : null); repintarTabela(el.dataset.ctx); break; }

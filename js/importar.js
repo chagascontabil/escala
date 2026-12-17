@@ -151,6 +151,21 @@
     if (!letras || letras.length < 2) return 'curto';
     return '';
   }
+  /* horário lido da lista que não parece jornada de gente: '' (plausível) | 'ordem' | 'longo' | 'curto' | 'intervalo' */
+  function horarioSuspeito(t) {
+    if (!t || typeof t !== 'object') return '';
+    var e = t.e, s = t.s, si = t.si, ri = t.ri, tem = si != null || ri != null;
+    function int(x) { return typeof x === 'number' && isFinite(x) && Math.floor(x) === x; }
+    if (!int(e) || !int(s) || e < 0 || e > 1439 || s <= e) return 'ordem';
+    if (tem) {
+      if (!int(si) || !int(ri) || si <= e || ri <= si || ri >= s) return 'ordem';
+    }
+    var iv = tem ? ri - si : 0, trab = s - e - iv;
+    if (tem && (iv < 10 || iv > 300)) return 'intervalo';
+    if (trab > 600 || s - e > 840) return 'longo';
+    if (trab < 60) return 'curto';
+    return '';
+  }
   // tira código/matrícula/CBO embutido: '000123 - MARIA', '5211-10 - Vendedor', 'MARIA (123)'
   function limpaCodigo(s) {
     s = txt(s);
@@ -1973,6 +1988,7 @@
     modelo: modelo,
     campos: CAMPOS,
     nomeSuspeito: nomeSuspeito,
+    horarioSuspeito: horarioSuspeito,
     _cfg: CFG,
     _csv: parseCsv,
     _pdfItens: tabelaPdf,
