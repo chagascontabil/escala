@@ -180,7 +180,7 @@ function histAbrir(id) {
   sim = l;
   ext = { passo: 3, max: 3, presetId: null, presetManual: false, sujo: false, sig: '', gerou: true };
   for (var k in h.ext) ext[k] = h.ext[k];
-  ext.passo = 3; ext.max = 3; ext.gerou = true; ext.sujo = false;
+  ext.passo = 3; ext.max = 3; ext.gerou = true; ext.sujo = false; ext.jorOk = true;
   if (pendSusp().length) ext.passo = 1;
   ui.painel = null; ui.reforcoN = 0; ui.histOculto = false; ui.histId = h.id; cache = { val: null, res: null, s40: null };
   ext.sig = calcSig();
@@ -205,7 +205,7 @@ function limparExt(e) {
   if ((n = numIn(e.max, 1, 3)) != null) o.max = n;
   if ((n = numIn(e.curtoOculto, 0, 100000)) != null) o.curtoOculto = n;
   if (typeof e.presetId === 'string') o.presetId = T(e.presetId, 60);
-  ['presetManual', 'sujo', 'gerou', 'avisouAcordo'].forEach(function (k) { if (typeof e[k] === 'boolean') o[k] = e[k]; });
+  ['presetManual', 'sujo', 'gerou', 'avisouAcordo', 'jorOk'].forEach(function (k) { if (typeof e[k] === 'boolean') o[k] = e[k]; });
   if (typeof e.sig === 'string' && e.sig.length < 200000) o.sig = e.sig;
   if (Array.isArray(e.outra) && e.outra.length === 7) {
     o.outra = e.outra.map(function (t) {
@@ -229,6 +229,7 @@ function carregar() {
     sim = l;
     var x = limparExt(o.ext);
     for (var k in x) ext[k] = x[k];
+    if (ext.max >= 3 || ext.presetManual) ext.jorOk = true;   // já escolheu como a equipe trabalha hoje
     return true;
   } catch (e) { console.error(e); lsDel('escala.sim'); ui.avisoRec = true; return false; }
 }
@@ -414,6 +415,7 @@ function pendJorn() {
   return { a: a, b: b, sig: sig, pend: (a.length || b.length) && sig !== ui.jornOk };
 }
 function jornHTML() {
+  if (!ext.jorOk) return '';
   var p = pendJorn();
   if (!p.pend) return '';
   var t = [], naB = {};
@@ -433,6 +435,12 @@ function avisaJorn() {
   b.scrollIntoView({ block: 'center', behavior: 'smooth' });
   var f = b.firstChild; f.classList.add('pisca'); setTimeout(function () { f.classList.remove('pisca'); }, 1800);
 }
+function avisaJorOk() {
+  var b = $('.bloco.jor-bloco'); if (!b) return;
+  b.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  b.classList.add('pisca'); setTimeout(function () { b.classList.remove('pisca'); }, 1800);
+  toast('Escolha como a equipe trabalha hoje.');
+}
 function limparEquipe() {
   sim.funcionarios = sim.funcionarios.filter(temNome);
 }
@@ -448,9 +456,9 @@ function ir(p) {
   if (ext.passo === 1 && p !== 1 && pendSusp().length) { avisaSusp(); return; }
   if (ext.passo === 1 && p !== 1) limparEquipe();
   if (p !== 1 && !sim.funcionarios.length) { toast('Adicione ao menos uma pessoa.'); return; }
-  if (p === 3 && ext.passo !== 3 && pendJorn().pend) {
-    if (ext.passo === 2) { avisaJorn(); return; }
-    p = 2;
+  if (p === 3 && ext.passo !== 3) {
+    if (!ext.jorOk) { if (ext.passo === 2) { avisaJorOk(); return; } p = 2; }
+    else if (pendJorn().pend) { if (ext.passo === 2) { avisaJorn(); return; } p = 2; }
   }
   if (p === 2) ui.horDiff = horariosDiferem();
   if (p === 3) {
@@ -741,7 +749,7 @@ function importarArquivo(file) {
     ui.lendo = false;
     var linhas = (r && r.linhas) || [], av = (r && r.avisos) || [], br = r && r.bruto;
     ui.lote = (ui.lote || 0) + 1;
-    ui.ultimo = br ? { bruto: br, lote: ui.lote } : null;
+    ui.ultimo = br ? { bruto: br, lote: ui.lote } : null; ui.confSalvo = null;
     render(false);
     if (!linhas.length) {
       if (br) { abrirConf(); return; }
@@ -757,11 +765,22 @@ function importarArquivo(file) {
 }
 
 /* ---- confirmação da importação: "Estes são os funcionários?" ---- */
+function impSusp(l) { return !String(l.nome == null ? '' : l.nome).trim() || !!suspeito(l.nome); }
+function impBtn() {
+  var m = ui.imp, b = $('#dlg [data-act="imp-sim"]'); if (!m || !b) return;
+  var n = m.linhas.length;
+  b.textContent = 'Sim, importar ' + n; b.disabled = !n;
+}
 function abrirImp() {
   var m = ui.imp, d = $('#dlg'); if (!m) return;
-  var n = m.linhas.length, h = '<div class="dlg imp" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Estes são os funcionários?</h2><ul class="imp-lista">';
-  m.linhas.slice(0, 8).forEach(function (l) { h += '<li><b>' + esc(T(l.nome, LIM.nome)) + '</b>' + (l.cargo ? ' <small>' + esc(T(l.cargo, LIM.texto)) + '</small>' : '') + '</li>'; });
-  h += '</ul>' + (n > 8 ? '<p class="imp-mais">e mais ' + (n - 8) + '</p>' : '');
+  var rol = 0, cp = d.querySelector('.imp-corpo'); if (cp) rol = cp.scrollTop;
+  var n = m.linhas.length, h = '<div class="dlg imp" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Estes são os funcionários?</h2><p class="imp-sub">Corrija o nome ou toque em × para tirar.</p><div class="imp-corpo"><ul class="imp-lista imp-edit">';
+  m.linhas.forEach(function (l, i) {
+    h += '<li class="imp-lin"><input class="in imp-nome' + (impSusp(l) ? ' susp' : '') + '" data-imp-i="' + i + '" maxlength="' + LIM.nome + '" value="' + esc(l.nome) + '" aria-label="Nome" autocomplete="off">' +
+      (l.cargo ? '<small>' + esc(T(l.cargo, LIM.texto)) + '</small>' : '') +
+      '<button type="button" class="x" data-act="imp-rem" data-i="' + i + '" aria-label="Remover ' + esc(T(l.nome || 'linha', 40)) + '">×</button></li>';
+  });
+  h += '</ul>';
   if (m.susp.length) {
     h += '<div class="imp-susp"><span>' + (m.susp.length === 1 ? '1 linha ficou de fora (não parece nome).' : m.susp.length + ' linhas ficaram de fora (não parecem nomes).') + '</span> <button type="button" class="link" data-act="imp-ver">' + (m.ver ? 'ocultar' : 'ver') + '</button>';
     if (m.ver) {
@@ -772,13 +791,30 @@ function abrirImp() {
     }
     h += '</div>';
   }
+  h += '</div><p class="imp-aviso" id="imp-aviso" role="alert" hidden></p>' +
+    (m.linhas.some(function (l) { return l.turno; }) ? '' : '<p class="imp-sem">Não achei horários na lista. Você informa no próximo passo.</p>');
   h += '<div class="dlg-ac">' + (m.tem ? '<button type="button" class="btn" data-act="imp-ajustar">Não, ajustar</button>' : '<button type="button" class="btn" data-act="dlg-nao">Cancelar</button>') +
-    '<button type="button" class="btn pri" data-act="imp-sim">Sim, importar ' + n + '</button></div></div>';
+    '<button type="button" class="btn pri" data-act="imp-sim"' + (n ? '' : ' disabled') + '>Sim, importar ' + n + '</button></div></div>';
   d.innerHTML = h; d.classList.add('sheet'); d.hidden = false; ui.dlgFn = null;
-  var b = d.querySelector('[data-act="imp-sim"]'); if (b) b.focus();
+  var c2 = d.querySelector('.imp-corpo'); if (c2) c2.scrollTop = rol;
 }
+/* "Sim": nome vazio sai; nome que não parece de pessoa avisa uma vez (e rola até ele); no segundo toque segue
+   (e o passo 1 ainda mostra a faixa "N nomes não parecem de pessoas") */
 function importarConfirmado() {
-  var m = ui.imp; ui.imp = null; if (!m) return;
+  var m = ui.imp; if (!m) return;
+  m.linhas = m.linhas.filter(function (l) { return String(l.nome == null ? '' : l.nome).trim(); });
+  var ruins = m.linhas.filter(impSusp), sig = JSON.stringify(ruins.map(function (l) { return l.nome; }));
+  if (ruins.length && m.avisou !== sig) {
+    m.avisou = sig;
+    var av = $('#imp-aviso');
+    if (av) { av.textContent = (ruins.length === 1 ? '1 nome não parece de pessoa.' : ruins.length + ' nomes não parecem de pessoas.') + ' Corrija, toque em × ou toque em Sim de novo.'; av.hidden = false; }
+    var ins = $$('#dlg .imp-nome'), alvo = null;
+    ins.forEach(function (x) { var l = m.linhas[+x.dataset.impI]; if (l && impSusp(l)) { x.classList.add('susp'); if (!alvo) alvo = x; } });
+    if (alvo) { try { alvo.scrollIntoView({ block: 'center' }); } catch (e) { /* ok */ } alvo.focus(); }
+    return;
+  }
+  if (!m.linhas.length) { impBtn(); return; }
+  ui.imp = null;
   fecharDlg();
   concluirImport(m.linhas, m.lote);
 }
@@ -844,6 +880,7 @@ function horConcluir(usar) {
   var m = ui.hor; ui.hor = null; if (!m) return;
   var aceitos = {};
   if (usar) horGrupos(m).forEach(function (g) { if (!g.mot || m.inc[g.k]) aceitos[g.k] = 1; });
+  if (Object.keys(aceitos).length) ext.jorOk = true;
   var linhas = m.linhas.map(function (l) {
     if (!l || !l.turno) return l;
     if (usar && aceitos[JSON.stringify([l.turno.e, l.turno.si, l.turno.ri, l.turno.s])]) return l;
@@ -859,11 +896,12 @@ function horConcluir(usar) {
 function camposImp() {
   return (E.importar && E.importar.campos) || [{ id: 'nome', rotulo: 'Nome' }, { id: 'cargo', rotulo: 'Cargo' }, { id: 'grupo', rotulo: 'Setor' }, { id: 'salario', rotulo: 'Salário' }, { id: 'sexo', rotulo: 'Sexo' }, { id: 'nascimento', rotulo: 'Nascimento' }, { id: 'horas', rotulo: 'Horas' }, { id: 'horario', rotulo: 'Horário' }];
 }
-function abrirConf() {
+function abrirConf(salvo) {
   var u = ui.ultimo; if (!u || !u.bruto) return;
   var br = u.bruto, mp = br.mapa ? clone(br.mapa) : { cabecalho: 0, colunas: {} };
+  if (salvo && salvo.mapa) mp = clone(salvo.mapa);   // volta da lista editável com as mesmas colunas
   mp.colunas = mp.colunas || {};
-  ui.conf = { aba: br.aba || 0, mapa: mp, lote: u.lote };
+  ui.conf = { aba: salvo && salvo.aba != null ? salvo.aba : (br.aba || 0), mapa: mp, lote: u.lote };
   renderConf();
 }
 function confMatriz() { var b = ui.ultimo.bruto; return (b.abas[ui.conf.aba] || b.abas[0]).matriz || []; }
@@ -893,10 +931,10 @@ function renderConf() {
     h += '</tr>';
   }
   h += '</tbody></table></div>';
-  var ruim = c.mapa.colunas.nome != null && (c.n === 0 || (c.fora > 0 && c.fora * 2 >= c.n + c.fora));
-  var ok = c.mapa.colunas.nome != null && c.n > 0 && !ruim;
+  var ruim = c.mapa.colunas.nome != null && c.n === 0;   // só trava quando não há nenhum nome válido; com 1 ou mais, a lista editável deixa tirar o que sobrou
+  var ok = c.mapa.colunas.nome != null && c.n > 0;
   h += '<div class="conf-rod"><span class="conf-n' + (ruim ? ' susp' : '') + '">' + (ruim ? 'Esta coluna não tem nomes de pessoas. Toque na coluna dos nomes.' : plural(c.n, 'pessoa', 'pessoas') + (c.fora ? ' · ' + plural(c.fora, 'linha', 'linhas') + ' de fora' : '')) + '</span><div class="dlg-ac"><button type="button" class="btn" data-act="conf-cancel">Cancelar</button>' +
-    '<button type="button" class="btn pri" data-act="conf-ok"' + (ok ? '' : ' disabled') + '>Importar ' + plural(c.n, 'pessoa', 'pessoas') + '</button></div></div></div>';
+    '<button type="button" class="btn pri" data-act="conf-ok"' + (ok ? '' : ' disabled') + '>Continuar' + (c.n ? ' com ' + c.n : '') + '</button></div></div></div>';
   var rolX = 0, rolY = 0, tb = $('.conf-tab', d); if (tb) { rolX = tb.scrollLeft; rolY = tb.scrollTop; }
   d.innerHTML = h; d.hidden = false; ui.dlgFn = null; d.classList.add('grande');
   tb = $('.conf-tab', d); if (tb) { tb.scrollLeft = rolX; tb.scrollTop = rolY; }
@@ -1003,16 +1041,16 @@ function render2() {
   if (fp.length) h += bloco('Abre nos feriados? <small class="etq">' + esc(fp.map(function (x) { return x.data; }).join(' e ')) + '</small>' + ajudaBtn('feriados'), feriadosSeg(), 'feri');
 
   var temLista = sim.funcionarios.some(function (f) { return temNome(f) && f._turno; });
-  var listaOn = temLista && !listaTurnos().length && !ext.presetManual;
+  var jo = !!ext.jorOk, listaOn = jo && temLista && !listaTurnos().length && !ext.presetManual;
   h += bloco('Como a equipe trabalha hoje?' + ajudaBtn('turnos'), '<div class="chips jor">' +
     (temLista ? '<button type="button" class="chip" data-act="preset" data-v="lista" aria-pressed="' + listaOn + '">Da lista</button>' : '') +
     M.presets.map(function (p) {
-    return '<button type="button" class="chip" data-act="preset" data-v="' + esc(p.id) + '" aria-pressed="' + (!listaOn && ext.presetId !== 'turnos' && presetAtual().id === p.id) + '">' + esc(p.nome) + '</button>';
-  }).join('') + '<button type="button" class="chip" data-act="preset" data-v="outra" aria-pressed="' + (ext.presetId === 'outra') + '">Outra</button>' +
-    '<button type="button" class="chip" data-act="preset" data-v="turnos" aria-pressed="' + (ext.presetId === 'turnos') + '">Turnos diferentes</button></div>' +
+    return '<button type="button" class="chip" data-act="preset" data-v="' + esc(p.id) + '" aria-pressed="' + (jo && !listaOn && ext.presetId !== 'turnos' && presetAtual().id === p.id) + '">' + esc(p.nome) + '</button>';
+  }).join('') + '<button type="button" class="chip" data-act="preset" data-v="outra" aria-pressed="' + (jo && ext.presetId === 'outra') + '">Outra</button>' +
+    '<button type="button" class="chip" data-act="preset" data-v="turnos" aria-pressed="' + (jo && ext.presetId === 'turnos') + '">Turnos diferentes</button></div>' +
     (listaOn ? listaResumoHTML() : '') +
     (ext.presetId === 'outra' ? '<div class="outra">' + tabSem('pre', null) + '</div>' : '') +
-    (ext.presetId === 'turnos' ? turnosHTML() : ''));
+    (ext.presetId === 'turnos' ? turnosHTML() : ''), 'jor-bloco');
   h += '<div id="jorn-box">' + jornHTML() + '</div>';
 
   if (nab >= 6) {
@@ -1902,7 +1940,7 @@ function abrirJson(file, senha) {
     var tem = sim.funcionarios.some(temNome);
     ext.sujo = false; ext.sig = calcSig();
     if (precisaGerar()) { sincGrupos(); aplicarJornada(); gerarSim(); }
-    ext.gerou = tem; ext.max = tem ? 3 : 1; ext.passo = tem ? 3 : 1;
+    ext.gerou = tem; ext.max = tem ? 3 : 1; ext.passo = tem ? 3 : 1; ext.jorOk = tem;
     if (pendSusp().length) ext.passo = 1;
     ui.horDiff = horariosDiferem();
     render(false); window.scrollTo(0, 0); salvarAgora();
@@ -1974,7 +2012,7 @@ function carregarExemplo() {
 }
 function demo(n, passo, painel) {
   sim = M.novaSim();
-  ext = { passo: 3, max: 3, presetId: M.presets[0].id, presetManual: false, sujo: true, sig: '', gerou: false };
+  ext = { passo: 3, max: 3, presetId: M.presets[0].id, presetManual: false, sujo: true, sig: '', gerou: false, jorOk: true };
   carregarExemplo();
   sim.empresa.nome = 'Loja Exemplo'; sim.empresa.ramo = 'comercio';
   sim.empresa.funcionamento = [0, 1, 2, 3, 4, 5, 6].map(function (d) { return { aberto: n === 7 ? true : d <= 5, abre: 480, fecha: 1080 }; });
@@ -2082,6 +2120,7 @@ function onClick(ev) {
       }
       ui.horDiff = !ui.horDiff; ext.sujo = true; render(true); break;
     case 'preset':
+      ext.jorOk = true;
       if (v === 'lista') { if (listaTurnos().length) desativarTurnos(); ext.presetId = null; ext.presetManual = false; ext.sujo = true; render(true); break; }
       if (v === 'turnos') ativarTurnos();
       else { if (listaTurnos().length) desativarTurnos(); ext.presetId = v; }
@@ -2148,7 +2187,8 @@ function onClick(ev) {
     case 'hor-sim': horConcluir(true); break;
     case 'hor-nao': horConcluir(false); break;
     case 'jorn-ok': { var pj = pendJorn(); ui.jornOk = pj.sig; var jb = $('#jorn-box'); if (jb) jb.innerHTML = jornHTML(); break; }
-    case 'imp-ajustar': ui.imp = null; fecharDlg(); abrirConf(); break;
+    case 'imp-ajustar': ui.imp = null; fecharDlg(); abrirConf(ui.confSalvo); break;
+    case 'imp-rem': if (ui.imp) { ui.imp.linhas.splice(+el.dataset.i, 1); ui.imp.avisou = null; abrirImp(); } break;
     case 'susp-rem': { var ps = pendSusp(); sim.funcionarios = sim.funcionarios.filter(function (f) { return ps.indexOf(f) < 0; }); ext.sujo = true; render(true); agendarSalvar(); break; }
     case 'susp-ok': { var cz = ui.certos || (ui.certos = {}); pendSusp().forEach(function (f) { cz[f.id] = f.nome; }); atualizaEstado1(); break; }
     case 'conf-cancel': fecharConf(); break;
@@ -2158,9 +2198,12 @@ function onClick(ev) {
       renderConf(); break;
     case 'conf-sem': { var m0 = ui.ultimo.bruto.mapa; ui.conf.mapa.cabecalho = ui.conf.mapa.cabecalho === -1 ? (m0 && m0.cabecalho >= 0 ? m0.cabecalho : 0) : -1; renderConf(); break; }
     case 'conf-ok':
-      if (ui.conf && ui.conf.n > 0 && ui.conf.mapa.colunas.nome != null && !(ui.conf.fora > 0 && ui.conf.fora * 2 >= ui.conf.n + ui.conf.fora)) {
-        var lin = ui.conf.res.linhas, lt = ui.conf.lote; fecharConf();
-        concluirImport(lin, lt);
+      if (ui.conf && ui.conf.n > 0 && ui.conf.mapa.colunas.nome != null) {
+        var rs = ui.conf.res, lt = ui.conf.lote;
+        ui.confSalvo = { mapa: clone(ui.conf.mapa), aba: ui.conf.aba };
+        fecharConf();
+        ui.imp = { linhas: (rs.linhas || []).slice(), susp: (rs.suspeitas || []).slice(), lote: lt, ver: false, tem: true };
+        abrirImp();
       }
       break;
     case 'ts-copia': { var bx = el.closest('.tsem'); copiarLinha(el.dataset.ctx, bx.dataset.id ? byId(bx.dataset.id) : null); repintarTabela(el.dataset.ctx); break; }
@@ -2239,6 +2282,11 @@ function onClick(ev) {
 
 function onInput(ev) {
   var el = ev.target, f;
+  if (el.dataset && el.dataset.impI != null) {   // lista editável da importação: atualiza a linha sem redesenhar
+    var il = ui.imp && ui.imp.linhas[+el.dataset.impI];
+    if (il) { il.nome = T(el.value, LIM.nome); ui.imp.avisou = null; var av0 = $('#imp-aviso'); if (av0) av0.hidden = true; }
+    return;
+  }
   if (ext.passo === 1) {
     var lin = el.closest('.lin');
     if (lin && el.dataset.k) {
@@ -2285,6 +2333,11 @@ function lerSalario(txt) {
 }
 function onChange(ev) {
   var el = ev.target, f;
+  if (el.dataset && el.dataset.impI != null) {
+    var cl2 = ui.imp && ui.imp.linhas[+el.dataset.impI];
+    if (cl2) el.classList.toggle('susp', impSusp(cl2));
+    return;
+  }
   if (el.dataset && (el.dataset.k === 'salario' || el.dataset.pf === 'salario')) { var vs = lerSalario(el.value); el.value = vs > 0 ? num2(vs) : ''; return; }
   if (el.dataset && el.dataset.ts) { aoEditarTabela(el); return; }
   if (el.dataset && el.dataset.tnPre != null) {

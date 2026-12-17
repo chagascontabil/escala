@@ -110,7 +110,7 @@
   var RE_DATA1 = /(^|[^\d])\d{1,2}[\/.]\d{1,2}([\/.]\d{2,4})?($|[^\d])/;
   var RE_DATA2 = /(^|[^\d])\d{4}-\d{2}-\d{2}($|[^\d])/;
   var RE_DATA3 = new RegExp('(^|[^\\d])\\d{1,2} de (' + MESES_DET + ')($|[^a-z])');
-  var RE_DATA4 = new RegExp('(^|[^a-z])(' + MESES_DET + ')[\\/.\\-]\\d{2,4}($|[^\\d])');
+  var RE_DATA4 = new RegExp('(^|[^a-z])(' + MESES_DET + ')[\\/.\\- ]\\d{2,4}($|[^\\d])');
   var RE_HORA = /(^|[^\d])(\d{1,2}:\d{2}|\d{1,2} ?h( ?\d{2}( ?min)?)?|\d{1,3} ?(horas?|hrs?|hs))($|[^a-z\d])/;
   var DIAS_DET = { seg: 1, segunda: 1, ter: 1, terca: 1, qua: 1, quarta: 1, qui: 1, quinta: 1, sex: 1, sexta: 1, sab: 1, sabado: 1, dom: 1, domingo: 1, feira: 1 };
   var MES_SET = {}; MESES_DET.split('|').forEach(function (x) { MES_SET[x] = 1; });
@@ -120,12 +120,29 @@
   ('total subtotal pagina pag cnpj cpf empresa razao relatorio emitido emissao assinatura observacao observacoes sistema listagem folha funcionarios colaboradores empregados totais resumo legenda').split(' ').forEach(function (w) { FORTES_DET[w] = 1; });
   var ROTULOS_DET = {};
   ('total subtotal pagina pag cnpj cpf empresa razao social funcionario funcionarios colaborador colaboradores empregado empregados nome completo cargo funcao setor departamento salario admissao horario entrada saida intervalo almoco retorno folga folgas jornada escala turno periodo assinatura observacao observacoes data dia semana mes relatorio emitido emissao sistema rg matricula codigo cod sexo nascimento ltda me epp eireli dsr repouso feriado trabalho lista listagem relacao quadro horas hora').split(' ').forEach(function (w) { ROTULOS_DET[w] = 1; });
+  // palavras que só aparecem em escala/relatório (verbos de folga, títulos de coluna de horário...) e nunca em nome de pessoa
+  var ESCALA_DET = {};
+  ('folga folgas folgam folgando trabalha trabalham trabalhando juntas juntos revezamento revezamentos escala escalas plantao plantoes quinzenal turno turnos cobertura rodizio fechado fechada aberto aberta descanso').split(' ').forEach(function (w) { ESCALA_DET[w] = 1; });
+  // palavras de razão social / nome fantasia: o nome da empresa no alto do documento não é pessoa
+  var EMPRESA_DET = {};
+  ('joias joalheria otica oticas supermercado supermercados mercearia loja lojas comercio industria distribuidora distribuidoras baterias posto farmacia drogaria restaurante lanchonete padaria clinica laboratorio engenharia construtora transportadora autopecas oficina pousada confeccoes magazine atacado atacadista variedades calcados modas').split(' ').forEach(function (w) { EMPRESA_DET[w] = 1; });
+  function n0q(t) { return String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim(); }
+  var SOCIETARIO_DET = { ltda: 1, eireli: 1, epp: 1, me: 1 };   // 'FIA LTDA' é empresa; 'Carlos Lima Ltda' (MEI) pode ser gente
+  var APELIDO_DET = { padaria: 1, mercearia: 1, farmacia: 1, drogaria: 1, oficina: 1, mercado: 1, loja: 1 };   // 'Tonho da Padaria'
   function nomeSuspeito(texto) {
     var s0 = txt(texto), s = txt(limpaCodigo(s0));
     if (!s) return 'curto';
     if (s.length > 80 || s.split(/\s+/).length > 8) return 'longo';
     var n = s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), temMarco = /março/i.test(s);
     var tokens = n.split(/[^a-z0-9]+/).filter(Boolean), i, soDia = tokens.length > 0, achouDia = false;
+    if (/^\d{1,3}\s+(vendedor\w*|pessoas?|funcionari\w*|colaborador\w*|atendente\w*|caixas?|operador\w*|auxiliar\w*|equipe)$/.test(n0q(s0))) return 'numero';   // '4 vendedoras' (quantidade de gente, não gente)
+    for (i = 0; i < tokens.length; i++) if (ESCALA_DET[tokens[i]]) return 'titulo';
+    for (i = 0; i < tokens.length; i++) {
+      if (EMPRESA_DET[tokens[i]] && !(i > 0 && /^(da|do)$/.test(tokens[i - 1]) && APELIDO_DET[tokens[i]])) return 'titulo';
+      if (SOCIETARIO_DET[tokens[i]] && tokens.length > 1 && s === s.toUpperCase()) return 'titulo';
+    }
+    // títulos de coluna de horário: 'Saída p/ Intervalo', 'Retorno', 'Entrada', 'Horas/Dia', 'Verificação'
+    if (/(^| )(saida p|saida para|retorno|entrada|horas dia|horas por dia|verificacao|intervalo)( |$)/.test(tokens.join(' '))) return 'titulo';
     // limpaCodigo come o 8 de '8h24' e o 44 de '44h': data e hora também se testam no texto original
     var n0 = s0.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     if (n0 !== n && RE_HORA.test(n0)) return 'hora';
@@ -448,6 +465,72 @@
     return rest;
   }
 
+  /* ---------- escala em grade: frases com nomes ("A e B folgam", "Folga: A", "Manhã: A, B") ---------- */
+  var ROT_FRASE = { folga: 1, folgas: 1, folgam: 1, trabalha: 1, trabalham: 1, manha: 1, tarde: 1, noite: 1, abertura: 1, fechamento: 1, descanso: 1, descansam: 1, cobertura: 1, plantao: 1, ferias: 1 };
+  var NAO_PESSOA = { manha: 1, tarde: 1, noite: 1, abertura: 1, fechamento: 1, todos: 1, todas: 1, ninguem: 1, equipe: 1, vendedora: 1, vendedoras: 1, vendedor: 1, vendedores: 1 };
+  var RE_VERBO_ESC = /\s+(folgam|folga|folgas|juntas|juntos|trabalham|trabalha|descansam|descansa|cobrem|cobre|fecham|fecha|abrem|abre|ficam|fica)(\s.*)?$/;
+  var arquivoAtual = '';   // nome do arquivo em leitura (o nome da empresa costuma estar nele)
+  function parteNome(p) {
+    p = txt(p);
+    if (!p || !nomeValido(p, 1) || p.split(/\s+/).length > 4) return false;
+    if (nomeSuspeito(p)) return false;
+    return !NAO_PESSOA[norm(p)];
+  }
+  // "FULANA e Beltrana folgam" → { partes: ['FULANA', 'Beltrana'], marcada: true }; null se não for frase com nomes
+  function parseFrase(t0) {
+    var t = txt(t0), marcada = false, m, f;
+    if (!t || t.length > 90 || !/[ :(,;&\/]/.test(t)) return null;
+    m = /^([^:]{1,30}):\s*(.+)$/.exec(t);
+    if (m) {
+      if (!ROT_FRASE[norm(m[1]).split(' ')[0]]) return null;
+      t = m[2]; marcada = true;
+    }
+    f = RE_VERBO_ESC.exec(fold(t));
+    if (f) { t = t.slice(0, f.index); marcada = true; }
+    var mp = /^(.+?)\s*\(([^)]*)\)\s*$/.exec(t);
+    if (mp && norm(mp[2]).split(' ').some(function (w) { return DIAS_DET[w]; }) && norm(mp[2]).split(' ').every(function (w) { return DIAS_DET[w] || LIGA_DET[w] || /^\d+$/.test(w); })) { t = mp[1]; marcada = true; }
+    var partes = (marcada ? t.split(/\s+e\s+|\s*[,;&\/]\s*/i) : t.split(/\s+e\s+|\s*&\s*/i)).map(txt).filter(Boolean);
+    if (!partes.length || partes.length > 6 || (!marcada && partes.length < 2)) return null;
+    for (var i = 0; i < partes.length; i++) if (!parteNome(partes[i])) return null;
+    return { partes: partes, marcada: marcada };
+  }
+  // Nas linhas da coluna de nomes, acha as que são combinações de pessoas. { sem(texto): { partes } }
+  function acharFrases(textos) {
+    var vistos = {}, cont = {}, prim = {}, cand = [];
+    textos.forEach(function (t0) {
+      var t = txt(t0), k = sem(t);
+      if (!t || vistos[k]) return;
+      vistos[k] = 1;
+      var fr = parseFrase(t);
+      if (fr) {
+        cand.push({ k: k, fr: fr });
+        fr.partes.forEach(function (p) { var q = norm(p); cont[q] = (cont[q] || 0) + 1; });
+      } else if (nomeValido(limpaCodigo(t), 1) && !nomeSuspeito(t)) {
+        var q2 = norm(limpaCodigo(t)); cont[q2] = (cont[q2] || 0) + 1;
+        var ws = q2.split(' '); if (ws.length >= 2) prim[ws[0]] = 1;
+      }
+    });
+    var out = {}, n = 0;
+    cand.forEach(function (c) {
+      var ok = c.fr.marcada || c.fr.partes.every(function (p) { var q = norm(p); return cont[q] >= 2 || prim[q]; });
+      if (ok) { out[c.k] = c.fr; n++; }
+    });
+    // com evidência de escala em grade (2+ frases), as demais frases "A e B" de nomes curtos também são combinações
+    if (n >= 2) cand.forEach(function (c) {
+      if (!out[c.k] && c.fr.partes.length >= 2 && c.fr.partes.every(function (p) { return p.split(/\s+/).length <= 2; })) out[c.k] = c.fr;
+    });
+    return out;
+  }
+  function ehNomeDoArquivo(nome) {
+    if (!arquivoAtual) return false;
+    var a = norm(arquivoAtual).split(' '), t = norm(nome).split(' '), set = {};
+    a.forEach(function (w) { if (w) set[w] = 1; });
+    if (!t.length || !t[0]) return false;
+    if (!t.every(function (w) { return set[w]; })) return false;
+    return t.length >= 2 || t[0].length >= 5;
+  }
+  var RE_TITULO_POS = /(escala|turnos? por dia|folga|revezamento|ciclo|quinzenal|plantao)/;
+
   /* ---------- núcleo: linhas de dados -> pessoas ---------- */
   var RE_RUIDO = /^(pagina\b|pag\b|folha\b|emitido|emissao|impresso|data\/?hora|hora:|cnpj|c\.n\.p\.j|inscricao|sistema\b|relatorio|relacao de|assinatura|visto|_{3,}|-{3,}|={3,}|\*{3,}|total\b|subtotal|sub-total|sub total|empresa\b)/;
   var RE_DESLIG = /demit|deslig|rescis|inativ/;
@@ -475,6 +558,12 @@
       if (mh) horasCab = normHoras(+mh[1]);
     }
     var temGrupoCol = col.grupo != null;
+    var frases = {}, extras = [], extrasVistos = {};
+    if (col.nome != null) {
+      var tn0 = [];
+      for (var i0 = ini; i0 < m.length; i0++) if (m[i0] && txt(m[i0][col.nome]) !== '' && cheio(m[i0]) <= 3) tn0.push(m[i0][col.nome]);
+      frases = acharFrases(tn0);
+    }
     for (var i = ini; i < m.length; i++) {
       var r = m[i];
       if (vazia(r)) continue;
@@ -514,10 +603,21 @@
       var nn = sem(nomeRaw);
       if (nomeCab && nn === nomeCab) continue;
       if (!o.explicito && pontos(mapa(r)) >= 3 && mapa(r).nome) continue;
+      var frs = frases[sem(nomeRaw)];
+      if (frs && !secDem && cheio(r) <= 3) {   // frase com nomes: vale cada pessoa, uma vez só
+        frs.partes.forEach(function (p) { var q = norm(p); if (!extrasVistos[q]) { extrasVistos[q] = 1; extras.push(p); } });
+        c.fraseNomes = (c.fraseNomes || 0) + 1;
+        continue;
+      }
+      var nomeOrig = nomeRaw;
       nomeRaw = limpaCodigo(nomeRaw);
       if (secDem) { if (nomeFrouxo(nomeRaw)) { c.deslig++; c.ok++; } continue; }
       c.cand++;
-      var mot = RE_ALNUM.test(nomeRaw) ? nomeSuspeito(nomeRaw) : '';   // só traços/pontuação (separador de relatório): ignora sem alarde
+      var mot = RE_ALNUM.test(nomeRaw) ? nomeSuspeito(nomeOrig) : '';
+      if (!mot && RE_ALNUM.test(nomeRaw) && (o.frouxo || o.explicito || o.heur !== false) && ehNomeDoArquivo(nomeRaw)) mot = 'titulo';   // nome da empresa = nome do arquivo
+      if (mot === 'titulo' && linhas.length === 1 && linhas[0]._solo && i - linhas[0]._i <= 4 && RE_TITULO_POS.test(norm(nomeRaw))) {   // o título da empresa vinha logo antes de "Escala"/"Turnos por dia"
+        var p0 = linhas.shift(); p0.motivo = 'titulo'; susp.push(p0); c.ok--;
+      }   // só traços/pontuação (separador de relatório): ignora sem alarde
       if (mot && !(o.frouxo || o.explicito) && !nomeValido(nomeRaw, minPal)) mot = '';   // sem coluna apontada: o que não parece nome é só ignorado, como antes
       if (!mot && (!(o.frouxo ? nomeFrouxo(nomeRaw) : nomeValido(nomeRaw, minPal)) || (o.heur && RE_EMP.test(norm(nomeRaw))))) { c.ign++; continue; }
 
@@ -577,10 +677,23 @@
       // rótulos embutidos na própria linha (ex.: "Cargo: X" em outra célula)
       pares.forEach(function (p) { if (p.campo !== 'nome') preenche(pessoa, p.campo, p.valor); });
       if (mot) { pessoa.motivo = mot; susp.push(pessoa); continue; }
+      pessoa._i = i; pessoa._solo = ne.length === 1 && !cargo && !tn;
       linhas.push(pessoa);
       ultimaPessoa = i;
       c.ok++;
     }
+    if (extras.length) {   // pessoas lidas das frases: acrescenta as que ainda não estão na lista
+      var ja = {};
+      linhas.forEach(function (p) { ja[norm(p.nome)] = 1; });
+      extras.forEach(function (nm) {
+        var q = norm(nm);
+        if (ja[q]) return;
+        ja[q] = 1;
+        linhas.push({ nome: bonito(nm), cargo: null, grupo: null, salario: null, mulher: null, menor: null, horasSemanais: null, turno: null });
+        c.ok++; c.cand++;
+      });
+    }
+    linhas.forEach(function (p) { delete p._i; delete p._solo; });
     return { linhas: linhas, susp: susp, c: c };
   }
 
@@ -609,10 +722,11 @@
       var sem$ = linhas.filter(function (l) { return l.salario == null; }).length;
       if (sem$) avisos.push(sem$ + ' sem salário — preencha na tabela');
     }
+    if (c.fraseNomes) avisos.push('Li os nomes das frases da escala (ex.: "A e B folgam") — confira');
     if (c.deslig) avisos.push(c.deslig + ' ' + (c.deslig === 1 ? 'desligado ignorado' : 'desligados ignorados'));
     if (c.ign) avisos.push(c.ign + ' ' + (c.ign === 1 ? 'linha ignorada' : 'linhas ignoradas'));
     var ratio = c.cand ? c.ok / c.cand : 0;
-    var fraca = susp.length >= 2 && susp.length >= 0.3 * (linhas.length + susp.length);
+    var fraca = !c.fraseNomes && susp.length >= 2 && susp.length >= 0.3 * (linhas.length + susp.length);
     if (susp.length) avisos.push(susp.length + (susp.length === 1 ? ' linha não parece nome de pessoa' : ' linhas não parecem nome de pessoa'));
     return { linhas: linhas, suspeitas: susp, avisos: avisos, mapa: mp, confianca: (ratio < 0.6 || fraca) ? 'baixa' : 'alta', _ratio: ratio, _fraca: fraca };
   }
@@ -1035,6 +1149,25 @@
         var difs = [];
         for (var q = 1; q < gridYs.length; q++) difs.push(gridYs[q - 1] - gridYs[q]);
         var pitch = mediana(difs, 22), usadas = {};
+        // nome que quebra em duas linhas (… DOS / SANTOS): linha só com nome, logo abaixo de outra só com nome, é continuação
+        // nome que quebra em 2 ou 3 linhas (… DOS / SANTOS): linhas de nome coladas (≤ 15 pt), quando há outros nomes bem mais afastados
+        var nomeLin = linhas.filter(function (L) { return L.esq.length && nomeValido(L.esq.map(function (c) { return c.s; }).join(' '), 1); });
+        var maxGap = 0;
+        nomeLin.forEach(function (L, k) { if (k) maxGap = Math.max(maxGap, nomeLin[k - 1].y - L.y); });
+        var cadeia = [];
+        nomeLin.concat([null]).forEach(function (L, k) {
+          var ant = k ? nomeLin[k - 1] : null;
+          if (L && cadeia.length && ant.y - L.y <= 15 && maxGap >= 2.5 * (ant.y - L.y)) { cadeia.push(L); return; }
+          if (cadeia.length > 1) {
+            var jj = [];
+            cadeia.forEach(function (C) { jj = jj.concat(C.esq); });
+            var jun = { s: jj.map(function (c) { return c.s; }).join(' '), x: Math.min.apply(null, jj.map(function (c) { return c.x; })), fim: Math.max.apply(null, jj.map(function (c) { return c.fim; })), y: jj[0].y };
+            var alvo = cadeia.filter(function (C) { return C.g >= 3; })[0] || cadeia[0];
+            cadeia.forEach(function (C) { C.esq = []; });
+            alvo.esq = [jun];
+          }
+          cadeia = L ? [L] : [];
+        });
         linhas.forEach(function (L, idx) {
           if (L.g < 3) return;
           var esq = L.esq;
@@ -1114,7 +1247,9 @@
           if (txt(row[j]) !== '') return txt(row[j]);
         }
         var nx = m[b.r + 1];
-        if (nx && b.r + 1 < fimR && txt(nx[c]) !== '' && !rotuloBloco(nx[c]) && !/^jornada/.test(norm(nx[c]))) return txt(nx[c]);
+        // o valor pode estar logo abaixo do rótulo — mas nunca um título da tabela de horários (Dia | Entrada | Saída p/ Intervalo | Retorno...)
+        function tituloHorario(x) { return /^(jornada|proposta|dia|entrada|saida|retorno|volta|horas|hora|verificacao|total)( |$)/.test(norm(x)) || nomeSuspeito(x) === 'titulo'; }
+        if (nx && b.r + 1 < fimR && txt(nx[c]) !== '' && !rotuloBloco(nx[c]) && !tituloHorario(nx[c]) && !nx.some(function (x) { return norm(x) === 'entrada'; })) return txt(nx[c]);
         return '';
       }
       var nomes = valor('nome'), cargo = valor('cargo'), sal = valor('salario');
@@ -1136,7 +1271,7 @@
         break;
       }
       nomes.split(/\s*(?:;|\n| \/ )\s*/).forEach(function (nm) {
-        nm = txt(nm);
+        nm = txt(nm).replace(/\s*[–—-]\s*semana\s*\d+\b.*$/i, '').replace(/\s*\([^)]*\d{1,2}\/\d{1,2}[^)]*\)\s*$/, '');   // 'Fulana – Semana 2 (28/12 a 03/01)' (um bloco por pessoa e semana)
         var k = norm(nm);
         if (!nomeFrouxo(nm) || vistos[k]) return;
         vistos[k] = 1;
@@ -1208,6 +1343,17 @@
         var r3 = aplicaMapa(m, { cabecalho: -1, colunas: { nome: j0 } });
         if (r3.linhas.length) { r3.confianca = 'baixa'; r3.avisos.unshift('Só encontrei os nomes — preencha o resto na tabela'); r = r3; }
       }
+    }
+    // nada achado (ex.: escala em grade com os dias na 1ª coluna e as frases "A e B folgam" na 2ª): tenta cada coluna como a dos nomes
+    if (!r.linhas.length) {
+      var ncT = 0, melhorC = null;
+      m.forEach(function (l) { if (l.length > ncT) ncT = l.length; });
+      for (var jc = 0; jc < Math.min(ncT, 12); jc++) {
+        var rc;
+        try { rc = aplicaMapa(m, { cabecalho: -1, colunas: { nome: jc } }); } catch (eC) { rc = null; }
+        if (rc && rc.linhas.length >= 2 && (!melhorC || rc.linhas.length > melhorC.linhas.length)) melhorC = rc;
+      }
+      if (melhorC) { melhorC.confianca = 'baixa'; r = melhorC; }
     }
     if (!r.linhas.length && !(r.suspeitas && r.suspeitas.length) && a.suspeitas && a.suspeitas.length) r.suspeitas = a.suspeitas;
     return limpaSaida(r);
@@ -1943,6 +2089,7 @@
     var timer, limite = new Promise(function (_, rej) {
       timer = setTimeout(function () { rej(new Error('Não consegui ler este arquivo')); }, CFG.espera);
     });
+    arquivoAtual = String(file.name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
     var trabalho = lerBuffer(file).then(function (buf) {
       if (!buf || !buf.byteLength) throw new Error('Arquivo vazio');
       var tipo = tipoPeloConteudo(buf);
@@ -1969,7 +2116,7 @@
       if (/\u0000/.test(t.slice(0, 2000))) throw new Error('Não consegui ler este arquivo — envie Excel, CSV ou PDF');
       return texto(t, file.name);
     });
-    return Promise.race([trabalho, limite]).then(function (r) { clearTimeout(timer); return r; }, function (e) { clearTimeout(timer); throw e; });
+    return Promise.race([trabalho, limite]).then(function (r) { clearTimeout(timer); arquivoAtual = ''; return r; }, function (e) { clearTimeout(timer); arquivoAtual = ''; throw e; });
   }
 
   function modelo() {

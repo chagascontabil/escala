@@ -933,7 +933,17 @@ button.rf-chip { cursor: pointer; font-weight: 600; }
 .imp-sem { margin-top: 8px; font-size: 12px; color: var(--petroleo); }
 .lista-res { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--petroleo); }
 .lista-res small { font-size: 12px; opacity: .8; }
-.dlg.imp { width: min(440px, 100%); }
+.dlg.imp { width: min(440px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: hidden; }
+.imp-corpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.dlg.imp .imp-lista { max-height: none; overflow: visible; margin-top: 6px; }
+.imp-sub { margin: 0; font-size: 13px; }
+.imp-lin { display: flex; align-items: center; gap: 6px; }
+.dlg .imp-lin .in { margin: 0; flex: 1 1 auto; min-width: 0; min-height: 44px; font-size: 14px; }
+.imp-lin .in.susp { background: var(--aviso-bg); }
+.imp-lin small { flex: none; max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-lin .x { flex: none; min-width: 44px; min-height: 44px; }
+.imp-aviso { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--aviso); }
+.bloco.pisca { outline: 3px solid var(--aviso); }
 .conf-tab td.susp { background: var(--aviso-bg); color: var(--aviso); }
 .conf-n.susp { color: var(--aviso); font-weight: 600; }
 .lin .in.susp, .lin:hover .in.susp { background: var(--aviso-bg); }

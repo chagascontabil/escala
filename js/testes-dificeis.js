@@ -516,6 +516,115 @@ window.rodarDificeis = async function (ctx) {
   var rG = I.tabela([['Funcionário', 'Cargo', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], ['Ana Teste', 'Caixa', 'T', 'T', 'F', 'T', 'T', 'T', 'F'], ['Bia Teste', 'Vendedora', 'T', 'F', 'T', 'T', 'T', 'F', 'T']]);
   tabelaA.A++;
   veri('A suspeitas: grade semanal sem suspeitas', rG.linhas.length === 2 && rG.suspeitas.length === 0, JSON.stringify(rG.suspeitas));
+  /* ===================== 7. ESCALA EM GRADE, PDF DO PRÓPRIO SISTEMA, TÍTULOS (17/12/2026) ===================== */
+  await (async function () {
+    function it(s, x, y) { return { s: s, x: x, y: y, w: String(s).length * 3.6 }; }
+    function ord(r) { return r.linhas.map(function (l) { return l.nome; }).sort(); }
+    function suspNomes(r) { return (r.suspeitas || []).map(function (x) { return x.nome; }); }
+
+    // detector: o que os dois casos reais mostraram
+    var NAO = ['Turnos por dia', 'Revezamento dos domingos', 'Mês Data', 'Dezembro/2026', 'Janeiro 2027', 'Saída p/ Intervalo', 'Retorno', 'Entrada', 'Horas/Dia', 'Ana e Bruno folgam', 'Ciclo quinzenal',
+      'Carla e Diego juntas', 'Trabalham aos sábados', 'Escala 5x2', 'Folgas da semana', 'Plantão', 'Fechado', 'LOJA EXEMPLO JOIAS', 'Ótica Aurora', 'Supermercado Bom Preço', 'CASA AURORA LTDA'];
+    var SIM = ['Domingos Silva', 'Segundo Santos', 'Abril Dias', 'Júlio Maio', 'Maio Souza', 'Tonho da Padaria', 'Carlos Lima Ltda', 'Artur da Costa e Silva', 'Maria de Sá e Souza'];
+    NAO.forEach(function (t) { tabelaA.A++; veri('A NS suspeito: ' + t, NS(t) !== '', NS(t)); });
+    SIM.forEach(function (t) { tabelaA.A++; veri('A NS pessoa: ' + t, NS(t) === '', NS(t)); });
+
+    // caso 1: escala em grade (PDF desenhado, "Turnos por dia", frases com nomes)
+    function pgGrade(semana, folgas) {
+      var p = [it('CASA AURORA', 51, 550), it('Escala 5x2 - Vendedoras', 51, 530), it('Ciclo quinzenal | Semana ' + semana, 51, 517), it('Turnos por dia', 51, 490),
+        it('DIA', 115, 469), it('TURNO 09h40-18h00', 192, 469), it('TURNO 13h40-22h00 / DOMINGO', 356, 469), it('FOLGAS / COBERTURA', 555, 469)];
+      var dias = ['Segunda', 'Terca', 'Quarta', 'Quinta', 'Sexta', 'Sabado'], y = 448;
+      dias.forEach(function (d, i) {
+        p.push(it('Bruno', 192, y), it('ANA SOUZA', 356, y));
+        p.push(it(d, 115, y - 5)); if (folgas[i]) p.push(it(folgas[i], 555, y - 5));
+        p.push(it('09h40-18h00', 192, y - 10), it('13h40-22h00', 356, y - 10));
+        y -= 32;
+      });
+      p.push(it('Folgas da semana: Ana: quarta e domingo | Bruno: segunda e terca', 51, 220));
+      return p;
+    }
+    var rg1 = I._pdfItens([pgGrade(1, ['ANA SOUZA e Carla folgam', 'ANA SOUZA e Carla folgam', 'Bruno e Diego folgam', '4 vendedoras', '4 vendedoras', 'Carla e ANA SOUZA juntas']),
+      pgGrade(2, ['Bruno e ANA SOUZA folgam', 'Carla e Diego folgam', 'Carla e ANA SOUZA', '4 vendedoras', 'Diego e Bruno', '4 vendedoras'])]);
+    tabelaA.A++;
+    eq('A GRADE1 escala em grade: só as pessoas (cada uma uma vez)', ord(rg1), ['Ana Souza', 'Bruno', 'Carla', 'Diego']);
+    tabelaA.A++;
+    veri('A GRADE1 título e frases nunca em linhas', rg1.linhas.every(function (l) { return NS(l.nome) === ''; }) && suspNomes(rg1).indexOf('Turnos por dia') >= 0 && suspNomes(rg1).some(function (n) { return /CASA AURORA/i.test(n); }), JSON.stringify(suspNomes(rg1)));
+    tabelaA.A++;
+    veri('A GRADE1 avisa que leu nomes de frases', rg1.avisos.some(function (a) { return /frases/i.test(a); }), JSON.stringify(rg1.avisos));
+
+    // a mesma ideia em planilha (matriz): "A e B", "Folga: A", "Manhã: A, B"; sobrenome com "e" não é combinação
+    var rg2 = I.tabela([['Segunda', 'Ana Lima e Bia Souza folgam'], ['Terça', 'Bia Souza e Caio Dias'], ['Quarta', 'Folga: Ana Lima'], ['Quinta', 'Manhã: Caio Dias, Bia Souza'], ['Sexta', 'Ana Lima e Caio Dias juntos']], { cabecalho: -1, colunas: { nome: 1 } });
+    tabelaA.A++;
+    eq('A GRADE2 frases em planilha → pessoas distintas', ord(rg2), ['Ana Lima', 'Bia Souza', 'Caio Dias']);
+    var rg3 = I.tabela([['Nome', 'Cargo'], ['Artur da Costa e Silva', 'Caixa'], ['Maria de Sá e Souza', 'Caixa'], ['Ana Lima', 'Gerente']]);
+    tabelaA.A++;
+    eq('A GRADE3 sobrenome com "e" continua pessoa', rg3.linhas.map(function (l) { return l.nome; }), ['Artur da Costa e Silva', 'Maria de Sá e Souza', 'Ana Lima']);
+    var rg4 = I.tabela([['Nome', 'Cargo'], ['Ana Lima', 'Caixa'], ['Bia Souza', 'Caixa'], ['Ana Lima e Bia Souza', 'Caixa'], ['Caio Dias', 'Gerente']]);
+    tabelaA.A++;
+    veri('A GRADE4 "A e B" com A e B já na lista é combinação (não pessoa)', rg4.linhas.every(function (l) { return !/ e /.test(l.nome); }) && rg4.linhas.length >= 3, JSON.stringify(rg4.linhas.map(function (l) { return l.nome; })));
+
+    // nome da empresa = nome do arquivo
+    var fo = await ler(new File([await um([['Nome', 'Cargo'], ['Casa Aurora', 'Caixa'], ['Ana Lima', 'Caixa'], ['Bia Souza', 'Caixa']]).arrayBuffer()], 'Escala 5x2 - Casa Aurora.xlsx'));
+    tabelaA.A++;
+    veri('A GRADE5 texto igual ao nome do arquivo não é pessoa', !!fo.r && fo.r.linhas.length === 2 && suspNomes(fo.r).indexOf('Casa Aurora') >= 0, fo.e ? fo.e.message : JSON.stringify(fo.r && fo.r.linhas.map(function (l) { return l.nome; })));
+
+    // caso 2: PDF do próprio sistema (layout antigo, blocos por horário)
+    function bloco(y0, nomes, cargo, sal) {
+      var p = [it('BLOCO - FUNCIONÁRIO(S) / GRUPO COM O MESMO HORÁRIO', 41, y0 + 22), it('Funcionário(s)', 40, y0), it(nomes, 104, y0), it('Cargo/Função', 372, y0)];
+      if (cargo) p.push(it(cargo, 440, y0));
+      p.push(it('Salário (R$)', 520, y0));
+      if (sal) p.push(it(sal, 600, y0));
+      p.push(it('JORNADA ATUAL', 169, y0 - 20), it('PROPOSTA 5x2', 565, y0 - 20));
+      var h = y0 - 35;
+      [['Dia', 68], ['Entrada', 121], ['Saída p/ Intervalo', 171], ['Retorno', 253], ['Saída', 296], ['Horas/Dia', 332], ['Dia', 413], ['Entrada', 462], ['Saída p/ Intervalo', 506], ['Retorno', 582], ['Saída', 622], ['Horas/Dia', 654], ['Verificação', 733]].forEach(function (c) { p.push(it(c[0], c[1], h)); });
+      ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira'].forEach(function (d, i) {
+        var y = h - 13 * (i + 1);
+        p.push(it(d, 37, y), it('08:00', 124, y), it('12:00', 191, y), it('14:00', 256, y), it('18:00', 295, y), it('08:00', 337, y), it(d, 385, y), it('08:00', 464, y), it('12:00', 526, y), it('14:00', 586, y), it('18:24', 622, y), it('08:24', 660, y), it('OK', 746, y));
+      });
+      return p;
+    }
+    var rs1 = I._pdfItens([bloco(540, 'Ana / Bruno / Revezamento dos domingos / Mês Data', '', ''), bloco(540, 'Carla / Domingos / Dezembro/2026 06/12 – domingo', '', '')]);
+    tabelaA.A++;
+    eq('A SIS1 PDF do sistema: só as pessoas', ord(rs1), ['Ana', 'Bruno', 'Carla', 'Domingos']);
+    tabelaA.A++;
+    veri('A SIS1 sem cargo e sem salário inventados (título de coluna nunca vira cargo)', rs1.linhas.every(function (l) { return !l.cargo && l.salario == null; }), JSON.stringify(rs1.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; })));
+    tabelaA.A++;
+    veri('A SIS1 horário de cada pessoa lido', rs1.linhas.every(function (l) { return l.turno && l.turno.e === 480 && l.turno.si === 720 && l.turno.ri === 840 && l.turno.s === 1080; }), JSON.stringify(rs1.linhas.map(function (l) { return l.turno; })));
+    tabelaA.A++;
+    veri('A SIS1 tabela de domingos/revezamento vai para as suspeitas', suspNomes(rs1).indexOf('Revezamento dos domingos') >= 0 && suspNomes(rs1).indexOf('Mês Data') >= 0 && suspNomes(rs1).some(function (n) { return /Dezembro\/2026/.test(n); }), JSON.stringify(suspNomes(rs1)));
+    var rs2 = I._pdfItens([bloco(540, 'Ana / Bruno', 'Vendedora', '1.850,00')]);
+    tabelaA.A++;
+    veri('A SIS2 cargo e salário que existem de verdade continuam lidos', rs2.linhas.length === 2 && rs2.linhas.every(function (l) { return l.cargo === 'Vendedora' && l.salario === 1850; }), JSON.stringify(rs2.linhas.map(function (l) { return [l.nome, l.cargo, l.salario]; })));
+
+    // planilha do sistema com um bloco por pessoa e semana: "Nome – Semana 2 (28/12 a 03/01)"
+    function blocoXl(nome, ent) {
+      return [['BLOCO – FUNCIONÁRIO(S) / GRUPO COM O MESMO HORÁRIO'], ['Funcionário(s)', nome, '', '', '', '', '', 'Cargo/Função', '', '', '', 'Salário (R$)', ''], [''],
+        ['JORNADA ATUAL', '', '', '', '', '', '', 'PROPOSTA 5x2'], ['Dia', 'Entrada', 'Saída p/ Intervalo', 'Retorno', 'Saída', 'Horas/Dia'],
+        ['Segunda-feira', ent, '11:00', '12:00', '15:20', '07:20'], ['Terça-feira', ent, '11:00', '12:00', '15:20', '07:20'], ['Quarta-feira', ent, '11:00', '12:00', '15:20', '07:20'], ['Total semanal'], ['']];
+    }
+    var rx = I.tabela([].concat(blocoXl('Ana Souza – Semana 1 (21/12 a 27/12)', '07:00'), blocoXl('Ana Souza – Semana 2 (28/12 a 03/01)', '07:00'), blocoXl('Bruno Lima – Semana 1 (21/12 a 27/12)', '13:00')));
+    tabelaA.A++;
+    eq('A SIS3 planilha com bloco por pessoa e semana: nome sem a semana, uma vez só', rx.linhas.map(function (l) { return l.nome; }), ['Ana Souza', 'Bruno Lima']);
+    tabelaA.A++;
+    veri('A SIS3 horário lido, sem cargo/salário inventados', rx.linhas[0].turno && rx.linhas[0].turno.e === 420 && rx.linhas.every(function (l) { return !l.cargo && l.salario == null; }), JSON.stringify(rx.linhas));
+
+    // quadro de horário em cartões: nome que quebra em 2 ou 3 linhas vira UMA pessoa
+    function cartao(y0, n1, n2) {
+      var p = [], x = [187, 270, 354, 438, 521];
+      x.forEach(function (xx) { p.push(it('08:00 às 18:24', xx, y0)); });
+      p.push(it(n1, 40, y0 - 5));
+      x.forEach(function (xx) { p.push(it('Intervalo', xx + 11, y0 - 11)); }); p.push(it('FOLGA', 618, y0 - 11), it('FOLGA', 701, y0 - 11), it('42h', 775, y0 - 11));
+      if (n2) p.push(it(n2, 40, y0 - 17));
+      x.forEach(function (xx) { p.push(it('12:00 às 14:00', xx + 4, y0 - 21)); });
+      return p;
+    }
+    var pgC = [it('QUADRO DE HORÁRIO DE TRABALHO', 222, 548), it('Segunda', 192, 483), it('Terça', 285, 483), it('Quarta', 365, 483), it('Quinta', 449, 483), it('Sexta', 536, 483), it('Sábado', 614, 483), it('Domingo', 693, 483), it('Funcionária', 71, 477), it('Total', 770, 477)];
+    pgC = pgC.concat(cartao(448, 'ANA MARIA', 'SOUZA'), cartao(398, 'BRUNO LIMA DOS', 'SANTOS'), cartao(348, 'CARLA DIAS', ''), cartao(298, 'DIEGO', ''));
+    var rc = I._pdfItens([pgC]);
+    tabelaA.A++;
+    eq('A CARTAO1 nomes em 2 linhas viram uma pessoa (e nenhuma "pessoa" de sobrenome solto)', ord(rc), ['Ana Maria Souza', 'Bruno Lima dos Santos', 'Carla Dias', 'Diego']);
+  })();
+
   // arquivos da pasta exemplos/ (precisa de http): mesmas contagens de antes, nenhuma suspeita real
   if (location.protocol.indexOf('http') === 0) {
     var ex = [['equipe-exemplo.csv', 8, 0], ['relatorio-exemplo.pdf', 4, 0], ['relatorio-exemplo2.pdf', 4, 0], ['dificeis/01-relatorio-folha-com-cabecalho-e-totais.csv', 3, 0], ['dificeis/02-tabela-html-disfarcada-de-xls.xls', 3, 0],
