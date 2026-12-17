@@ -435,7 +435,7 @@ var AJUDA = {
     return { t: 'Acordo de compensação de horas', l: [
       'É um combinado por escrito para trabalhar um pouco mais em alguns dias e menos em outros, sem hora extra. Pode ser feito com cada funcionário ou com o sindicato.',
       'Sim: o sistema pode usar dias de até 10h para fechar a semana (ex.: 4 dias de 9h + sábado de 4h).',
-      'Não: nenhum dia passa de 8h' + (lim ? ' (8h24 nas 42h, por decisão provisória do STF)' : '') + '.',
+      'Não: nenhum dia passa de 8h' + (lim ? ' (8h24 nas 42h, por decisão do STF, até 15/12/2027)' : '') + '.',
       'Não vale para atividade insalubre nem para menor de 18.'] };
   },
   folgasmedia: function () { return { t: 'Compensar folgas', l: [
@@ -935,7 +935,7 @@ function todasPend() {
   sim.funcionarios.forEach(function (f) {
     ((v.porFunc && v.porFunc[f.id]) || []).forEach(function (p) { out.push({ f: f, p: p }); });
   });
-  (v.geral || []).forEach(function (p) { if (p.regra !== 'liminar') out.push({ f: null, p: p }); });
+  (v.geral || []).forEach(function (p) { out.push({ f: null, p: p }); });
   return out;
 }
 function contar() {
@@ -1015,16 +1015,6 @@ function ajustesHTML() {
     acordoAjHTML() + feriadosAjHTML() +
     (manual() ? '<p class="dica-man">Você monta os horários.</p>' : curtos().map(function (d) { return minimoHTML(d, true); }).join('') + '<button type="button" class="link" data-act="refazer">Refazer folgas</button>');
 }
-function temLiminar() {
-  var v = cache.val;
-  return !!(v && (v.geral || []).some(function (p) { return p.regra === 'liminar'; }));
-}
-function faixaLiminar() {
-  if (!temLiminar()) return '';
-  var pend = (E.leis && typeof E.leis.pendente === 'string') ? E.leis.pendente : '';
-  return '<div class="faixa lim"><div class="fx-t"><b>Dias de 8h24 sem ' + esc(rotAcordo()) + ' valem por decisão provisória do STF.</b>' + (pend ? '<small class="fx-s">' + esc(pend) + '</small>' : '') + '</div>' +
-    '<div class="chips rol"><button type="button" class="chip peq" data-act="lim40">Usar 8h por dia (40h)</button><button type="button" class="link" data-act="limacordo">Tenho acordo</button></div></div>';
-}
 function selo3() {
   var v = cache.val, r = cache.res, t = (r && r.total) || {}, cnt = contar();
   var nerr = cnt.erro || (!v.ok && typeof v.erros === 'number' ? v.erros : 0) || (!v.ok ? 1 : 0);
@@ -1032,7 +1022,6 @@ function selo3() {
     ? '<div class="selo ok"><span class="chk" aria-hidden="true">✓</span>Conforme a lei</div>'
     : '<button type="button" class="selo bad" data-act="irpend">' + nerr + ' a corrigir</button>';
   if (cnt.aviso) h += '<button type="button" class="selo-av" data-act="iratn">' + plural(cnt.aviso, 'aviso', 'avisos') + '</button>';
-  h += faixaLiminar();
   var cob = (r && r.cobertura) || [], fn = sim.empresa.funcionamento, min = null, minI = -1;
   cob.forEach(function (n, i) { if (fn[i % 7] && fn[i % 7].aberto && !feriadoFech(i) && (min == null || n < min)) { min = n; minI = i; } });
   var dsx = M.datas(sim), zero = min === 0 && minI >= 0;
@@ -1905,8 +1894,6 @@ function onClick(ev) {
     case 'folgasmedia':
       sim.config.folgasMedia = v ? v === 'sim' : !sim.config.folgasMedia; ext.sujo = true;
       if (ext.passo === 3) gerarTudo({ leve: true }); else render(true); break;
-    case 'lim40': if (sim.config.horas !== 40) { sim.config.horas = 40; gerarTudo(); } break;
-    case 'limacordo': sim.config.acordoColetivo = true; avisoAcordo(); gerarTudo({ leve: true }); break;
     case 'm-base': fecharMenu(); abrirBase(); break;
     case 'm-priv': fecharMenu(); abrirPrivacidade(); break;
     case 'gerar': if (diasAbertos()) ir(3); break;

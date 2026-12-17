@@ -170,7 +170,7 @@
       ['b'],
       ['s', 'REGRAS VERIFICADAS (base: EC 141/2026, promulgada em 16/10/2026, e CLT)'],
       ['p', '• Limite semanal: 42h de 16/12/2026 a 15/12/2027 e 40h a partir de 16/12/2027 (art. 6º da EC 141/2026). Até 15/12/2026, 44h. Os dois repousos semanais também valem a partir de 16/12/2026.'],
-      ['p', '• Limite diário: 8h (art. 7º, XIII, CF). Acima disso só com acordo de compensação de horas, individual escrito ou coletivo (até 10h/dia, CLT art. 59, §§ 2º e 6º); a decisão provisória do STF (ADIs 8041/8042) admite 8h24 sem acordo até 15/12/2027, enquanto não houver julgamento do mérito.'],
+      ['p', '• Limite diário: 8h (art. 7º, XIII, CF). Acima disso só com acordo de compensação de horas, individual escrito ou coletivo (até 10h/dia, CLT art. 59, §§ 2º e 6º); a decisão do STF (ADIs 8041/8042, mérito julgado em 15/12/2026) admite 8h24 sem acordo até 15/12/2027.'],
       ['p', '• Observação: 5 dias x 8h = 40h. Para chegar a 42h em 5 dias seriam 8h24/dia. O padrão sugerido é 42h na transição e 40h a partir de 16/12/2027.'],
       ['p', '• Repouso: 2 dias de repouso semanal remunerado, um deles preferencialmente aos domingos (EC 141/2026).'],
       ['p', '• Intervalo intrajornada: mínimo 1h para jornada acima de 6h; 15 min para jornada acima de 4h até 6h (art. 71 CLT).'],
@@ -206,7 +206,7 @@
     lin(6, 'Início da escala', 5, serial(p.inicio), '');
     lin(7, 'Responsável', 3, p.responsavel, '');
     lin(9, 'Limite semanal da fase (horas)', 6, p.horas, '44 até 15/12/2026 | 42 a partir de 16/12/2026 | 40 a partir de 16/12/2027');
-    lin(10, 'Limite diário (horas)', 6, p.limDia, p.limDia > 8 && !p.acordo ? 'Art. 7º, XIII, CF; decisão provisória do STF (ADIs 8041/8042): até 8h24 sem acordo de compensação até 15/12/2027' : (p.acordo ? 'Art. 7º, XIII, CF; com acordo de compensação: até 10h/dia (CLT art. 59, § 2º)' : 'Art. 7º, XIII, CF'));
+    lin(10, 'Limite diário (horas)', 6, p.limDia, p.limDia > 8 && !p.acordo ? 'Art. 7º, XIII, CF; decisão do STF (ADIs 8041/8042, mérito julgado em 15/12/2026): até 8h24 sem acordo de compensação até 15/12/2027' : (p.acordo ? 'Art. 7º, XIII, CF; com acordo de compensação: até 10h/dia (CLT art. 59, § 2º)' : 'Art. 7º, XIII, CF'));
     lin(11, 'Intervalo mínimo p/ jornada > 6h (horas)', 6, 1, 'Art. 71 CLT');
     lin(12, 'Intervalo mínimo p/ jornada > 4h até 6h (minutos)', 6, 15, 'Art. 71, §1º CLT');
     lin(13, 'Interjornada mínima (horas)', 6, 11, 'Art. 66 CLT');
@@ -415,7 +415,6 @@
     F.alt(5, 26.4);
     ['Quadro', 'Funcionário', 'Pendência', 'Base legal'].forEach(function (t, j) { F.t(5, 1 + j, 33, t); });
     function lin(q, nome, txt, base, s) { F.t(r, 1, s, q); F.u(r, 2, s, nome); F.u(r, 3, s, txt); F.u(r, 4, s, base); r++; }
-    if (cf.atencao) lin('Atenção', 'Equipe', cf.atencao.texto.trim(), cf.atencao.base, 49);
     cf.avisos.forEach(function (it) { lin('Atenção', it.nome, it.texto, it.base, 49); });
     cf.corrigir.forEach(function (it) { lin('A corrigir', it.nome, it.texto, it.base, 51); });
     cf.obs.forEach(function (it) { lin('Observações', it.nome, it.texto, it.base, 49); });

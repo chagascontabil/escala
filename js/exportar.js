@@ -122,15 +122,14 @@
     function juntar(nome, lista) { (lista || []).forEach(function (p) { if (p) todas.push({ nome: nome, p: p }); }); }
     juntar('Equipe', val.geral);
     fs.forEach(function (f) { juntar(f.nome, val.porFunc && val.porFunc[f.id]); });
-    var vistos = {}, corrigir = [], avisos = [], obs = [], atencao = null;
+    var vistos = {}, corrigir = [], avisos = [], obs = [];
     todas.forEach(function (x) {
-      if (x.p.regra === 'liminar') { if (!atencao) atencao = x.p; return; }   // vira bloco próprio "Atenção"
       var niv = x.p.nivel === 'info' ? 'i' : (x.p.nivel === 'aviso' ? 'a' : 'e'), k = niv + '|' + x.nome + '|' + x.p.regra;
       if (vistos[k]) { vistos[k].n++; return; }
       vistos[k] = { nome: x.nome, p: x.p, n: 1 };
       (niv === 'i' ? obs : niv === 'a' ? avisos : corrigir).push(vistos[k]);
     });
-    return { corrigir: corrigir, avisos: avisos, obs: obs, atencao: atencao ? { texto: (atencao.msg || '') + '. ' + ((window.Escala && Escala.leis && Escala.leis.pendente) || ''), base: atencao.base || '' } : null };
+    return { corrigir: corrigir, avisos: avisos, obs: obs };
   }
   function textoPend(it) {
     var p = it.p, t = p.msg || '';
@@ -417,7 +416,7 @@
       blocos: blocos, revez: rv,
       funcs: flist.map(function (x) { return { cod: x.cod, nome: x.nome, cargo: x.cargo, salario: x.salario, horasMes: x.horasMes, bloco: x.bloco }; }),
       dominio: { horarios: horarios, funcs: dfuncs },
-      conf: { atencao: pl.atencao, corrigir: conv(pl.corrigir), avisos: conv(pl.avisos), obs: conv(pl.obs) },
+      conf: { corrigir: conv(pl.corrigir), avisos: conv(pl.avisos), obs: conv(pl.obs) },
       total: res.total || {}
     };
   }
@@ -483,9 +482,9 @@
     if (tot.aumentoHoraPct != null && !isNaN(tot.aumentoHoraPct)) q.push('<div><small>Valor da hora de trabalho</small><strong>+' + num1(tot.aumentoHoraPct) + '%</strong></div>');
     q.push('<div><small>Funcionários</small><strong>' + fs.length + '</strong></div>');
     h.push('<div class="ei-quadro">' + q.join('') + '</div>');
-    var cf = rel.conf, plA = cf.atencao;
-    if (plA || cf.avisos.length) {
-      h.push('<div class="ei-atencao"><b>Atenção</b>' + (plA ? ' ' + esc(plA.texto.trim()) + (plA.base ? ' <small>' + esc(plA.base) + '</small>' : '') : ''));
+    var cf = rel.conf;
+    if (cf.avisos.length) {
+      h.push('<div class="ei-atencao"><b>Atenção</b>');
       if (cf.avisos.length) {
         h.push('<ul class="ei-pend">');
         cf.avisos.slice(0, 40).forEach(function (it) { h.push('<li><b>' + esc(it.nome) + '</b> — ' + esc(it.texto) + (it.base ? ' <em>· ' + esc(it.base) + '</em>' : '') + '</li>'); });

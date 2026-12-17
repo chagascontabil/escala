@@ -109,7 +109,7 @@
     igual(M.turnoDoDia(sim, f, 0), { e: 480, si: 720, ri: 840, s: 1104 }, 'turnoDoDia');
     var v = M.validar(sim);
     igual(v.erros, 0, erros(v)); igual(v.ok, true);
-    igual(pend(v.geral, 'liminar', 'aviso').length, 1, 'aviso liminar'); igual(v.ok, true); igual(pend(v.porFunc[f.id], 'liminar').length, 0, 'fora de porFunc');
+    igual(pend(v.geral, 'liminar', 'info').length, 1, 'observação liminar'); igual(v.ok, true); igual(pend(v.porFunc[f.id], 'liminar').length, 0, 'fora de porFunc');
     var r = M.resumo(sim).porFunc[f.id];
     igual(r.atualMin, 2640); igual(r.propostaMin, 2520); igual(r.divAtual, 220); igual(r.divNovo, 210);
     perto(r.horaAtual, 9.5455, 0.001, 'horaAtual'); perto(r.horaNova, 10, 1e-9, 'horaNova');
@@ -788,7 +788,7 @@
     ni.funcionarios[0].escala = 'TFFFFFF' + repete('FFFFFFF', 3);
     igual(pend(M.validar(ni).porFunc[ni.funcionarios[0].id], 'noturno')[0].msg, 'Trabalho à noite (22h–5h): adicional de 20%');
     var tr = mk({ uteis: ['08:00', '19:00'] }); M.gerar(tr);
-    igual(pend(M.validar(tr).geral, 'liminar')[0].msg, 'Dias acima de 8h sem acordo de compensação valem por decisão provisória do STF');
+    igual(pend(M.validar(tr).geral, 'liminar')[0].msg, 'Dias de até 8h24 sem acordo de compensação: permitido pelo STF até 15/12/2027');
     var fe = pend(M.validar(tr).porFunc[tr.funcionarios[0].id], 'feriado')[0].msg;
     igual(fe, 'Trabalha no feriado de Natal (25/12): no comércio só com autorização da convenção coletiva');
     igual(M.presets.map(function (p) { return p.nome; }), ['Seg a sex 8h + sábado 4h (44h)', 'Seg a sáb 7h20 (44h)', 'Seg a sex 8h48 (44h)', 'Seg a sex 8h (40h)']);
@@ -1142,15 +1142,15 @@
     } finally { T.semAcordo = orig; }
     igual(M.limites(sim).diario, 504, 'restaurado');
   });
-  teste('liminar: aviso geral só quando há dia acima de 8h; não muda ok', function () {
+  teste('liminar: observação geral só quando há dia acima de 8h; não muda ok', function () {
     var sim = mk({ uteis: ['08:00', '19:00'] }); M.gerar(sim);
     var v = M.validar(sim);
-    igual(pend(v.geral, 'liminar').length, 1); igual(v.ok, true); igual(v.avisos >= 1, true);
+    igual(pend(v.geral, 'liminar').length, 1); igual(v.ok, true); igual(pend(v.geral, 'liminar', 'info').length, 1, 'nível info');
     var curto = mk({ uteis: ['08:00', '19:00'], horas: 40 }); M.gerar(curto);
     igual(pend(M.validar(curto).geral, 'liminar').length, 0, '40h: dias de 8h');
     var ac = mk({ uteis: ['08:00', '19:00'], acordo: true }); M.gerar(ac);
     igual(pend(M.validar(ac).geral, 'liminar').length, 0, 'com acordo não precisa da liminar');
-    verdade(Escala.leis.base.liminar.indexOf('ADIs 8041 e 8042') > 0, 'base da liminar');
+    verdade(Escala.leis.base.liminar.indexOf('ADIs 8041, 8042, 8051 e 8052') > 0, 'base da liminar');
   });
   teste('descanso: blocos de folgas (24h × n + 11h) e mensagens', function () {
     var sim = mk({ uteis: ['00:00', '24:00'], sab: ['00:00', '24:00'], dom: ['00:00', '24:00'], semanas: 1,
@@ -1289,9 +1289,9 @@
   });
   teste('leis: fontes e parâmetro pendente', function () {
     var L2 = Escala.leis;
-    igual(L2.fontes.length, 10); verdade(L2.fontes.every(function (x) { return /^https:\/\//.test(x.url) && (x.lido === '11/12/2026' || x.lido === '14/12/2026') && x.nome; }), 'fontes');
+    igual(L2.fontes.length, 10); verdade(L2.fontes.every(function (x) { return /^https:\/\//.test(x.url) && (x.lido === '11/12/2026' || x.lido === '14/12/2026' || x.lido === '17/12/2026') && x.nome; }), 'fontes');
     igual(L2.compensacao.individual, true); verdade(/art\. 59/.test(L2.compensacao.base)); igual(L2.rotuloAcordo(), 'acordo de compensação');
-    igual(L2.pendente, 'O STF julga em 14–15/12/2026 se dias de 8h24 sem acordo de compensação são válidos.');
+    igual(L2.pendente, '');
     igual(L2.tetoRGPS, 8475.55); igual(L2.transicao, { fim: '2027-12-15', diario: 504, semAcordo: 'liminar' });
     igual(L2.base.folgas, 'CF, art. 7º, XV (EC 141/2026); Portaria MTE 2.041/2026, art. 4º');
     igual(L2.base.fase, 'EC 141/2026, art. 6º, II');

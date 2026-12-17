@@ -885,7 +885,7 @@
     });
 
     if (liminar) {
-      nova(geral, 'aviso', 'liminar', 'Dias acima de 8h sem ' + L.rotuloAcordo() + ' valem por decisão provisória do STF');
+      nova(geral, 'info', 'liminar', 'Dias de até 8h24 sem ' + L.rotuloAcordo() + ': permitido pelo STF até ' + L.transicao.fim.split('-').reverse().join('/'));
     }
 
     var fh = faseHoras(cfg.inicio);

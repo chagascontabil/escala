@@ -738,12 +738,6 @@ html { scroll-padding-top: 72px; scroll-padding-bottom: 110px; }
 .dica-min { margin-top: 8px; font-size: 12px; color: var(--petroleo); }
 .aj-sec .nsem { min-width: 20px; text-align: center; }
 /* base legal, faixa do STF, acordo */
-.faixa.lim { flex: 1 0 100%; flex-wrap: wrap; background: var(--aviso-bg); box-shadow: none; padding: 6px 12px; }
-.faixa.lim .fx-t { white-space: normal; color: var(--aviso); flex-basis: 100%; }
-.faixa.lim .fx-s { display: block; font-size: 12px; font-weight: 500; line-height: 1.3; margin-top: 2px; }
-.faixa.lim .chips.rol { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; align-items: center; }
-.faixa.lim .chip.peq { white-space: nowrap; min-height: 36px; }
-@media (max-width: 639px) { .faixa.lim .fx-t b { font-size: 12px; font-weight: 600; } .faixa.lim .fx-s { display: none; } }
 .linha-sw.disc.sub { margin-left: 14px; }
 .rodape .link { display: inline; min-height: 44px; padding: 0 4px; font-size: inherit; }
 .dlg.base { width: min(440px, 100%); }
@@ -753,12 +747,9 @@ html { scroll-padding-top: 72px; scroll-padding-bottom: 110px; }
 .fontes small { font-size: 12px; color: var(--petroleo); }
 .pendente { background: var(--aviso-bg); color: var(--aviso); border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; }
 .dlg p.pendente { color: var(--aviso); }
-@media (max-width: 639px) { .faixa.lim .fx-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .faixa.lim { padding: 6px 10px; gap: 2px 8px; } }
 .dlg-fundo { grid-template-columns: minmax(0, 1fr); }
 .dlg { min-width: 0; }
 .fontes li a { overflow-wrap: anywhere; }
-.faixa.lim { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.faixa.lim .chips.rol { min-width: 0; max-width: 100%; }
 /* feriado fechado, seção Atenção */
 td.c.fc { position: relative; }
 td.c.fc::after { content: "•"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--royal); font-size: 14px; line-height: 1; }

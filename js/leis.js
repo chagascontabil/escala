@@ -14,7 +14,7 @@ Escala.leis = {
   // Limites diários (computados): regra geral, transição (8h24 em 42h) e com acordo/convenção coletiva.
   diario: { normal: 480, acordo: 600 },
 
-  // Transição (EC 141/2026, art. 7º): `semAcordo` 'liminar' = 8h24/dia vale sem acordo coletivo (decisão provisória do STF);
+  // Transição (EC 141/2026, art. 7º): `semAcordo` 'liminar' = 8h24/dia vale sem acordo coletivo (decisão de mérito do STF: ADIs 8041/8042/8051/8052, sessão de 14–15/12/2026, item II, iii, até 15/12/2027);
   // 'acordo' = sem acordo coletivo o limite diário continua 8h.
   transicao: { fim: '2027-12-15', diario: 504, semAcordo: 'liminar' },
 
@@ -71,7 +71,7 @@ Escala.leis = {
     folgas:       'CF, art. 7º, XV (EC 141/2026); Portaria MTE 2.041/2026, art. 4º',
     folgasMes:    'CF, art. 7º, § 2º; Portaria MTE 2.041/2026, art. 4º, §§ 3º e 4º',
     diario:       'CF, art. 7º, XIII; EC 141/2026, art. 7º; CLT, art. 59, § 2º',
-    liminar:      'EC 141/2026, art. 7º; STF, ADIs 8041 e 8042 (liminar de 12/11/2026; julgamento em 14–15/12/2026)',
+    liminar:      'EC 141/2026, art. 7º; STF, ADIs 8041, 8042, 8051 e 8052 (mérito, sessão de 14–15/12/2026, item II, iii)',
     intervalo:    'CLT, art. 71',
     interjornada: 'CLT, art. 66',
     descanso35:   'Portaria MTE 2.041/2026, art. 4º, § 2º; CLT, art. 66',
@@ -103,7 +103,7 @@ Escala.leis = {
     { nome: 'Decreto 13.173/2026', url: 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/decreto/d13173.htm', lido: '11/12/2026' },
     { nome: 'Portaria MTE 2.041/2026 (compilada)', url: 'https://www.gov.br/trabalho-e-emprego/pt-br/assuntos/legislacao/portarias-1/portarias-vigentes-3/portarias-avulsas', lido: '11/12/2026' },
     { nome: 'Perguntas e respostas do MTE — Escala 5x2', url: 'https://www.gov.br/trabalho-e-emprego/pt-br/assuntos/escala-5x2', lido: '11/12/2026' },
-    { nome: 'STF — ADIs 8041 e 8042', url: 'https://noticias.stf.jus.br/postsnoticias/entenda-stf-vai-decidir-regras-de-transicao-para-implementacao-da-jornada-5x2/', lido: '11/12/2026' },
+    { nome: 'STF — ADIs 8041, 8042, 8051 e 8052: decisão de mérito (sessão de 14–15/12/2026)', url: 'https://portal.stf.jus.br/processos/detalhe.asp?incidente=7740896', lido: '17/12/2026' },
     { nome: 'CLT', url: 'https://www.planalto.gov.br/ccivil_03/decreto-lei/del5452.htm', lido: '11/12/2026' },
     { nome: 'CLT, art. 59 (compensação de jornada)', url: 'https://www.planalto.gov.br/ccivil_03/decreto-lei/del5452.htm', lido: '14/12/2026' },
     { nome: 'Lei 10.101/2000', url: 'https://www.planalto.gov.br/ccivil_03/leis/l10101.htm', lido: '11/12/2026' },
@@ -115,7 +115,7 @@ Escala.leis = {
   // Compensação de FOLGAS no mês, 12x36, feriado no comércio e insalubridade acima de 8h continuam exigindo norma coletiva.
   compensacao: { individual: true, base: 'CLT, art. 59, §§ 2º e 6º; Portaria MTE 2.041/2026, arts. 2º e 13, § 4º' },
 
-  pendente: 'O STF julga em 14–15/12/2026 se dias de 8h24 sem acordo de compensação são válidos.'
+  pendente: ''
 };
 
 // Rótulo único do acordo de compensação de horas (se compensacao.individual virar false, os textos voltam a dizer 'coletivo').

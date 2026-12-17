@@ -516,18 +516,18 @@
       (function () {
         var Mo = Escala.motor, orig = Mo.validar, f0 = sm.funcionarios[0];
         var pf = {}; pf[f0.id] = [{ nivel: 'aviso', regra: 'folgasMes', msg: 'Junho com 7 folgas (mínimo 8)', base: 'CF art. 7º' }, { nivel: 'info', regra: 'salarioAlto', msg: 'Salário alto: limite de horas não se aplica', base: 'EC 141/2026, art. 8º' }, { nivel: 'erro', regra: 'folgasMes', msg: 'Julho com 5 folgas', base: '' }];
-        Mo.validar = function (x) { var v = orig(x); return { ok: false, erros: 1, avisos: 2, porFunc: pf, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h sem acordo coletivo valem por decisão provisória do STF', base: 'EC 141/2026, art. 7º' }] }; };
+        Mo.validar = function (x) { var v = orig(x); return { ok: false, erros: 1, avisos: 2, porFunc: pf, geral: [{ nivel: 'info', regra: 'liminar', msg: 'Dias de até 8h24 sem acordo coletivo: permitido pelo STF até 15/12/2027', base: 'EC 141/2026, art. 7º' }] }; };
         try {
           var h2 = Ex._htmlImpressao(sm), rel0 = Ex._relatorio(sm);
           var iCorr = h2.indexOf('<h2>A corrigir</h2>'), iObs = h2.indexOf('<h2>Observações</h2>'), iAt = h2.indexOf('class="ei-atencao"');
           var blocoAt = h2.slice(iAt, h2.indexOf('</div>', iAt)), blocoCorr = h2.slice(iCorr, iObs > iCorr ? iObs : undefined), blocoObs = iObs >= 0 ? h2.slice(iObs) : '';
-          veri('E10 liminar vira bloco Atenção (após o quadro), fora de A corrigir/Observações', iAt > h2.indexOf('ei-quadro') && iAt >= 0 && iAt < iCorr && blocoCorr.indexOf('Dias acima de 8h') < 0 && blocoObs.indexOf('Dias acima de 8h') < 0 && blocoAt.indexOf('STF julga') > 0);
+          veri('E10 liminar é observação (info): em Observações, fora de A corrigir e de Atenção', blocoObs.indexOf('Dias de até 8h24') >= 0 && blocoCorr.indexOf('Dias de até 8h24') < 0 && blocoAt.indexOf('Dias de até 8h24') < 0 && h2.indexOf('STF julga') < 0 && h2.indexOf('provisória') < 0);
           veri('E10 três seções: erro em A corrigir, aviso em Atenção (sem título duplicado), info em Observações', blocoCorr.indexOf('Julho com 5 folgas') >= 0 && blocoCorr.indexOf('Junho com 7 folgas') < 0 && blocoAt.indexOf('Junho com 7 folgas') > 0 && (h2.match(/<b>Atenção<\/b>/g) || []).length === 1 && blocoObs.indexOf('Salário alto') >= 0 && blocoCorr.indexOf('Salário alto') < 0);
-          veri('E10 Excel: Atenção separada das pendências', !!rel0.conf.atencao && /decisão provisória/.test(rel0.conf.atencao.texto) && /STF julga/.test(rel0.conf.atencao.texto) && JSON.stringify(rel0.conf.avisos.concat(rel0.conf.corrigir, rel0.conf.obs)).indexOf('Dias acima de 8h') < 0);
-          Mo.validar = function (x) { var v = orig(x); return { ok: true, erros: 0, avisos: 0, porFunc: {}, geral: [{ nivel: 'aviso', regra: 'liminar', msg: 'Dias acima de 8h', base: '' }] }; };
+          veri('E10 Excel: liminar só em Observações', !rel0.conf.atencao && JSON.stringify(rel0.conf.obs).indexOf('Dias de até 8h24') >= 0 && JSON.stringify(rel0.conf.avisos.concat(rel0.conf.corrigir)).indexOf('Dias de até 8h24') < 0);
+          Mo.validar = function (x) { var v = orig(x); return { ok: true, erros: 0, avisos: 0, porFunc: {}, geral: [{ nivel: 'info', regra: 'liminar', msg: 'Dias de até 8h24', base: '' }] }; };
           veri('E10 Excel: aviso listado sob Atenção', (function () { var ra = Mo.validar; Mo.validar = function () { return { ok: false, erros: 0, avisos: 1, porFunc: pf, geral: [] }; }; var rc = Ex._relatorio(sm).conf; Mo.validar = ra; return !rc.atencao && rc.avisos.length === 1 && /Junho com 7 folgas/.test(rc.avisos[0].texto); })());
           var h3 = Ex._htmlImpressao(sm);
-          veri('E10 sem pendências: título A corrigir não aparece, Atenção sim', h3.indexOf('A corrigir') < 0 && h3.indexOf('ei-atencao') > 0);
+          veri('E10 sem pendências: nem A corrigir nem Atenção aparecem', h3.indexOf('A corrigir') < 0 && h3.indexOf('ei-atencao') < 0);
         } finally { Mo.validar = orig; }
       })();
       (function () {
